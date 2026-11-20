@@ -1,0 +1,32 @@
+# ---- Big model files (never commit these, GitHub rejects files over 100MB) ----
+models/
+*.gguf
+*.bin
+*.safetensors
+*.onnx
+*.pt
+
+# ---- Secrets ----
+.env
+
+# ---- Personal data (memory, logs, recordings stay on your machine) ----
+data/
+logs/
+recordings/
+*.wav
+*.mp3
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+*.egg-info/
+
+# ---- Editors / OS ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

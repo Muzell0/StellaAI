@@ -1,0 +1,49 @@
+# ============================================================
+#  Stella configuration. Change stuff here, not in the code.
+# ============================================================
+
+assistant:
+  name: Stella
+  user_name: Angelo            # what Stella calls you
+  system_prompt_file: prompts/stella_system.md
+
+llm:
+  # Ollama (default):        http://localhost:11434/v1
+  # KoboldCpp:               http://localhost:5001/v1
+  # LM Studio:               http://localhost:1234/v1
+  base_url: http://localhost:11434/v1
+  api_key: local               # local servers ignore this, but the client needs something
+  model: qwen3:8b              # any model your server has loaded
+  temperature: 0.7
+  max_tokens: 400              # keeps spoken replies from rambling
+  history_turns: 12            # how many back-and-forths Stella remembers this session
+  disable_thinking: true       # Qwen3 "thinking" adds a lot of delay; this turns it off
+
+stt:
+  # tiny.en / base.en / small.en / medium.en / distil-large-v3 / large-v3
+  # Bigger = more accurate but slower. small.en is a great start on an RTX 4080.
+  model: small.en
+  device: auto                 # auto / cuda / cpu
+  compute_type: auto           # auto / float16 / int8_float16 / int8
+  language: en
+
+audio:
+  sample_rate: 16000
+  input_device: null           # null = system default mic. Run scripts/check_setup.py to list devices
+  output_device: null          # null = system default speakers/headset
+  energy_threshold: null       # null = auto-calibrate from room noise at startup
+  silence_seconds: 0.8         # how long you stay quiet before Stella assumes you're done
+  start_timeout_seconds: 8     # give up if you don't start talking within this
+  max_record_seconds: 20
+
+tts:
+  engine: kokoro               # kokoro / pyttsx3 / none (text only)
+  kokoro:
+    lang_code: b               # b = British English, a = American English
+    voice: bf_emma             # British: bf_emma bf_alice bf_isabella bf_lily bm_george bm_daniel bm_lewis bm_fable
+    speed: 1.05
+  pyttsx3:
+    rate: 185
+
+debug:
+  show_timings: true           # prints latency numbers so you can see what's slow

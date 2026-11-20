@@ -1,0 +1,23 @@
+# Install PyTorch with CUDA FIRST (see README), then: pip install -r requirements.txt
+
+# Speech-to-text (Whisper, fast on Nvidia GPUs)
+faster-whisper>=1.1.0
+
+# Audio in/out
+sounddevice>=0.4.6
+soundfile>=0.12
+numpy>=1.24
+
+# LLM client (works with Ollama, KoboldCpp, LM Studio, anything OpenAI-compatible)
+openai>=1.40
+
+# Text-to-speech
+kokoro>=0.9.4      # natural local voice (main engine)
+pyttsx3>=2.90      # zero-setup Windows voice (fallback engine)
+
+# Config / env
+PyYAML>=6.0
+python-dotenv>=1.0
+
+# Tests
+pytest>=8.0

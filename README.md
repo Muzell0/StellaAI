@@ -1,0 +1,183 @@
+# Stella
+
+A personal AI assistant that runs **100% locally**. You talk, Stella listens, thinks, and talks back. No cloud, no subscriptions, nothing leaves your machine.
+
+```
+ You speak ──► Whisper (speech-to-text) ──► Local LLM (the brain) ──► Kokoro (voice) ──► Stella speaks
+                                               │
+                              streams sentence by sentence, so Stella
+                              starts talking before she's done thinking
+```
+
+> **Status: Phase 1** (the talking loop). See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: wake word, tools, memory, HUD.
+
+## How it's built
+
+| Part | What it does | Tech |
+|---|---|---|
+| Ears | Records you, detects when you stop talking | `sounddevice` + energy-based voice detection |
+| Speech-to-text | Turns audio into text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the GPU |
+| Brain | Decides what to say | Any OpenAI-compatible local server: [Ollama](https://ollama.com), KoboldCpp, LM Studio |
+| Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) (82M params, sounds great, runs fast) |
+
+The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
+
+## Setup (Windows)
+
+Built and tuned for an RTX 4080 Laptop (12GB VRAM). Works on any Nvidia GPU with 8GB+, or even CPU (slower).
+
+### 1. Install the basics
+
+- **Python 3.11** from [python.org](https://www.python.org/downloads/). Check **"Add python.exe to PATH"** during install. (3.10 to 3.12 work; Kokoro doesn't support 3.13 yet.)
+- **Git** from [git-scm.com](https://git-scm.com/download/win)
+- **Ollama** from [ollama.com](https://ollama.com/download)
+
+### 2. Clone and make a virtual environment
+
+Open PowerShell:
+
+```powershell
+git clone https://github.com/Muzell0/StellaAI.git
+cd StellaAI
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+If PowerShell blocks the activate script, run this once and try again:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+You'll see `(.venv)` at the start of your prompt when it's active. Activate it every time you open a new terminal to work on Stella.
+
+### 3. Install PyTorch with CUDA (do this BEFORE requirements)
+
+```powershell
+pip install torch --index-url https://download.pytorch.org/whl/cu128
+```
+
+This is the GPU version. If you skip it, pip installs the CPU-only version and everything runs slower.
+
+### 4. Install everything else
+
+```powershell
+pip install -r requirements.txt
+```
+
+### 5. Download the brain
+
+```powershell
+ollama pull qwen3:8b
+```
+
+About 5GB. Qwen3 is good at following instructions and at tool calling, which matters a lot in Phase 3.
+
+### 6. Run the setup check
+
+```powershell
+python scripts/check_setup.py --speak
+```
+
+This checks your Python version, GPU, mic/speakers, and LLM connection, then says a test line out loud. The first run downloads the Kokoro voice model (~300MB), so give it a minute. Fix anything marked `[FAIL]` before moving on.
+
+### 7. Talk to Stella
+
+Test the brain and voice by typing first:
+
+```powershell
+python main.py --text
+```
+
+Then the real thing:
+
+```powershell
+python main.py
+```
+
+Press **Enter**, talk, and stop talking. Stella figures out when you're done, then answers out loud. Say **"goodbye"** to shut her down.
+
+## Configuration
+
+Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch:
+
+| Setting | What it does |
+|---|---|
+| `llm.model` | Which model the brain uses. Anything you've pulled in Ollama. |
+| `llm.base_url` | Swap servers. Using KoboldCpp instead? Set `http://localhost:5001/v1`. |
+| `stt.model` | Whisper size. `small.en` is the sweet spot. `base.en` is faster, `medium.en` is more accurate. |
+| `tts.kokoro.voice` | Stella's voice. See below. |
+| `audio.input_device` | Which mic. `check_setup.py` lists the numbers. |
+| `audio.silence_seconds` | How long you can pause before Stella thinks you're done. Raise it if she cuts you off. |
+
+### Voices
+
+`lang_code: b` (British): `bf_emma`, `bf_alice`, `bf_isabella`, `bf_lily`, `bm_george`, `bm_daniel`, `bm_lewis`, `bm_fable`
+
+`lang_code: a` (American): `af_heart`, `af_bella`, `af_nicole`, `af_sarah`, `am_adam`, `am_michael`, `am_fenrir`
+
+Make sure the voice prefix matches the language code (`b` voices need `lang_code: b`).
+
+### Personality
+
+Stella's personality is in [`prompts/stella_system.md`](prompts/stella_system.md). Edit it freely. It's plain English.
+
+## VRAM budget (RTX 4080 Laptop, 12GB)
+
+| Part | Approx VRAM |
+|---|---|
+| Whisper `small.en` (float16) | ~1 GB |
+| `qwen3:8b` (Q4) | ~5.5-6 GB |
+| Kokoro | ~0.5 GB (or runs on CPU) |
+| **Total** | **~7-8 GB**, plenty of headroom |
+
+On an 8GB card, use `stt.model: base.en` or run Whisper on CPU (`stt.device: cpu`).
+
+## Troubleshooting
+
+**"cublas64_12.dll not found" or a cuDNN error**
+Stella automatically falls back to running Whisper on the CPU, so it still works, just slower. To fix GPU Whisper, make sure step 3 worked: `check_setup.py` should say `PyTorch CUDA: NVIDIA GeForce RTX...`. If it says no CUDA, run `pip uninstall torch` and redo step 3.
+
+**Stella doesn't hear me / never starts recording**
+Your mic might be too quiet for the auto-calibrated threshold. Look at the `mic threshold` number at boot, then set `audio.energy_threshold` in the config to something lower (try `0.005`). Also check you're using the right mic (`audio.input_device`).
+
+**Stella cuts me off mid-sentence**
+Raise `audio.silence_seconds` to `1.2` or so.
+
+**Stella starts recording from background noise**
+Set `audio.energy_threshold` higher (try `0.02`), or lower your mic gain.
+
+**"couldn't reach the LLM"**
+Ollama isn't running, or the model name is wrong. Open the Ollama app, or run `ollama list` to see what you have.
+
+**Kokoro pronounces weird words wrong**
+Install [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases) (the `.msi`). Kokoro uses it as a fallback for words it doesn't know.
+
+**Replies are slow to start**
+Check the timing line after each reply. If `first word` is big, the LLM is the bottleneck (try a smaller model, or make sure `disable_thinking: true` for Qwen3). If `stt` is big, Whisper's on CPU or the model's too large.
+
+## Project layout
+
+```
+StellaAI/
+├── main.py                 the main loop
+├── config.yaml             all settings
+├── prompts/stella_system.md   Stella's personality
+├── stella/
+│   ├── audio.py            mic + voice detection
+│   ├── stt.py              Whisper speech-to-text
+│   ├── brain.py            talks to the local LLM
+│   ├── speak.py            Kokoro TTS + playback pipeline
+│   ├── text.py             sentence chunking, think-tag filter, markdown cleanup
+│   ├── config.py           loads config.yaml
+│   └── tools/              Phase 3: things Stella can DO
+├── scripts/check_setup.py  diagnose your install
+├── tests/                  run with: python -m pytest
+└── docs/ROADMAP.md
+```
+
+## Rules for this repo
+
+- **Never commit models.** They go in `models/` (gitignored) or wherever Ollama keeps them.
+- **Never commit secrets.** API keys go in `.env` (gitignored). Copy `.env.example` to start.
+- **Never commit personal data.** Memory files, logs, and recordings go in `data/`, `logs/`, `recordings/` (all gitignored).
