@@ -26,7 +26,7 @@ def check_python() -> None:
 
 
 def check_imports() -> None:
-    for mod in ("numpy", "sounddevice", "faster_whisper", "openai", "httpx", "yaml", "dotenv", "kokoro", "pyttsx3", "silero_vad", "openwakeword"):
+    for mod in ("numpy", "sounddevice", "faster_whisper", "openai", "httpx", "yaml", "dotenv", "kokoro", "pyttsx3", "silero_vad", "openwakeword", "psutil"):
         try:
             importlib.import_module(mod)
             print(f"{OK} import {mod}")

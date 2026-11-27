@@ -69,5 +69,12 @@ tts:
   pyttsx3:
     rate: 185
 
+tools:
+  enabled: true
+  groups: [timers, apps, system, media]   # remove one to turn that group off
+  apps:                                   # your own app shortcuts: "what you say": path, URL, or app link
+    # my notes: C:\Users\angelo\Documents\notes.txt
+    # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
+
 debug:
   show_timings: true           # prints latency numbers so you can see what's slow

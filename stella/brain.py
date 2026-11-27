@@ -19,9 +19,18 @@ import httpx
 from .config import ROOT
 from .text import ThinkFilter
 
+MAX_TOOL_ROUNDS = 3
+
+
+def clean_pasted(text: str) -> str:
+    """Undo junk that sneaks in when text is copied out of a web page or chat app:
+    escaped markdown (\\* and \\_) and HTML space codes. Without this, {user\\_name} would never
+    get replaced with your name."""
+    return text.replace("&#x20;", " ").replace("&nbsp;", " ").replace("\\_", "_").replace("\\*", "*")
+
 
 class Brain:
-    def __init__(self, llm_cfg: dict, assistant_cfg: dict) -> None:
+    def __init__(self, llm_cfg: dict, assistant_cfg: dict, tools=None) -> None:
         # "localhost" on Windows tries IPv6 first; Ollama only listens on IPv4, so every request
         # waits ~2s for IPv6 to fail before falling back. 127.0.0.1 goes straight to IPv4.
         self.base_url = llm_cfg.get("base_url", "http://127.0.0.1:11434/v1").rstrip("/")
@@ -44,13 +53,17 @@ class Brain:
         prompt_file = Path(assistant_cfg.get("system_prompt_file", "prompts/stella_system.md"))
         if not prompt_file.is_absolute():
             prompt_file = ROOT / prompt_file
-        self.prompt_template = prompt_file.read_text(encoding="utf-8")
+        self.prompt_template = clean_pasted(prompt_file.read_text(encoding="utf-8"))
 
         # Private background about the user (gitignored). Optional: skipped if the file is missing.
         about_file = Path(assistant_cfg.get("about_file", "prompts/about_me.md"))
         if not about_file.is_absolute():
             about_file = ROOT / about_file
-        self.about = about_file.read_text(encoding="utf-8").strip() if about_file.exists() else ""
+        self.about = clean_pasted(about_file.read_text(encoding="utf-8")).strip() if about_file.exists() else ""
+
+        self.tools = tools if (tools is not None and getattr(tools, "tools", None)) else None
+        self.last_tool_calls: list[tuple[str, dict, str]] = []
+        self._tool_calls: list[dict] = []
 
         self.history: list[dict] = []
         self.last_stats: dict = {}
@@ -88,21 +101,45 @@ class Brain:
     # ------------------------------------------------------------------ public
 
     def stream_reply(self, user_text: str) -> Iterator[str]:
-        """Yields Stella's reply piece by piece as the model generates it."""
-        messages = self._messages(user_text)
-        stream = self._stream_ollama(messages) if self.provider == "ollama" else self._stream_openai(messages)
+        """Yields Stella's reply piece by piece as the model generates it.
 
-        think = ThinkFilter()
+        If the model asks to use a tool, the tool runs, its result goes back to the model, and the
+        model continues; everything it says along the way is streamed out as one reply.
+        """
+        messages = self._messages(user_text)
+        self.last_tool_calls = []
         reply: list[str] = []
-        for piece in stream:
-            piece = think.feed(piece)
-            if piece:
-                reply.append(piece)
-                yield piece
-        tail = think.flush()
-        if tail:
-            reply.append(tail)
-            yield tail
+
+        for _ in range(MAX_TOOL_ROUNDS + 1):
+            self._tool_calls = []
+            stream = self._stream_ollama(messages) if self.provider == "ollama" else self._stream_openai(messages)
+            think = ThinkFilter()
+            said: list[str] = []
+            for piece in stream:
+                piece = think.feed(piece)
+                if piece:
+                    if not said and reply and not reply[-1].endswith((" ", "\n")):
+                        reply.append(" ")
+                        yield " "
+                    said.append(piece)
+                    reply.append(piece)
+                    yield piece
+            tail = think.flush()
+            if tail:
+                said.append(tail)
+                reply.append(tail)
+                yield tail
+
+            if not self._tool_calls or self.tools is None:
+                break
+
+            messages.append({"role": "assistant", "content": "".join(said), "tool_calls": self._tool_calls})
+            for call in self._tool_calls:
+                fn = call.get("function") or {}
+                name, args = fn.get("name", ""), fn.get("arguments") or {}
+                result = self.tools.run(name, args)
+                self.last_tool_calls.append((name, args, result))
+                messages.append({"role": "tool", "tool_name": name, "content": result})
 
         full = "".join(reply).strip()
         if full:
@@ -142,6 +179,9 @@ class Brain:
         }
         if self.disable_thinking and self._send_think:
             body["think"] = False
+        if self.tools is not None:
+            # Always send the tools (even for warmup) so the cached prompt prefix matches.
+            body["tools"] = self.tools.schemas()
 
         url = self._ollama_root() + "/api/chat"
         retry_without_think = False
@@ -160,7 +200,10 @@ class Brain:
                     data = json.loads(line)
                     if data.get("error"):
                         raise RuntimeError(f"Ollama error: {data['error']}")
-                    content = (data.get("message") or {}).get("content") or ""
+                    msg = data.get("message") or {}
+                    if msg.get("tool_calls"):
+                        self._tool_calls.extend(msg["tool_calls"])
+                    content = msg.get("content") or ""
                     if content:
                         yield content
                     if data.get("done"):

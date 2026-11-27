@@ -9,7 +9,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
                               starts talking before she's done thinking
 ```
 
-> **Status: Phase 2 in progress.** Hands-free with a wake word, follow-up conversations, and chimes. Phase 1 (the talking loop) is done: ~1.3s from your last word to her voice, fully offline. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: tools, memory, HUD.
+> **Status: Phase 3 started.** She has tools now: timers, opening apps and sites, PC stats, and media controls. Phase 2 (hands-free with a wake word, follow-ups, chimes) is in. Phase 1 (the talking loop) is done: ~1.3s from your last word to her voice, fully offline. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: tools, memory, HUD.
 
 ## How it's built
 
@@ -20,6 +20,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 | Speech-to-text | Turns audio into text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the GPU |
 | Brain | Decides what to say | Any OpenAI-compatible local server: [Ollama](https://ollama.com), KoboldCpp, LM Studio |
 | Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) (82M params, sounds great, runs fast) |
+| Hands | Does things: timers, apps, sites, PC stats, media | Ollama tool calling + small Python tools in `stella/tools/` |
 
 The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
 
@@ -105,6 +106,17 @@ Out of the box she uses the **name check** (Whisper listens for her name). For a
 
 Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mode.
 
+### Things she can do
+
+| Say something like | Tool |
+|---|---|
+| "Set a timer for ten minutes" / "set a pizza timer for 12 minutes" | timers (she speaks up when it's done) |
+| "How long's left on my timer?" / "cancel the pizza timer" | timers |
+| "Open Discord" / "open Roblox Studio" | open apps (anything in your Start Menu) |
+| "Open YouTube" / "look up RTX 4080 laptop temps" | open websites, Google search |
+| "How's my PC doing?" / "how hot is my GPU?" | PC stats |
+| "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
+
 ## Configuration
 
 Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch:
@@ -121,6 +133,8 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `wake.threshold` | Wake word sensitivity. Lower if she misses you, higher if she wakes up randomly. |
 | `wake.follow_up_seconds` | How long she keeps listening after answering, so you can reply without her name. |
 | `wake.sounds` | Turn the chimes on or off. |
+| `tools.groups` | Which tool groups are on: `timers`, `apps`, `system`, `media`. |
+| `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
 
 ### Voices
 
@@ -195,7 +209,7 @@ StellaAI/
 │   ├── speak.py            Kokoro TTS + playback pipeline
 │   ├── text.py             sentence chunking, think-tag filter, markdown cleanup
 │   ├── config.py           loads config.yaml
-│   └── tools/              Phase 3: things Stella can DO
+│   └── tools/              things Stella can DO: timers, apps, system, media
 ├── scripts/check_setup.py  diagnose your install
 ├── tests/                  run with: python -m pytest
 └── docs/                   ROADMAP.md, WAKE_WORD.md

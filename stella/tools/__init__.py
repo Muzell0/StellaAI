@@ -1,8 +1,98 @@
-"""Phase 3: tools Stella can actually use (time, timers, open apps, PC stats, weather...).
+"""Tools: things Stella can actually DO.
 
-Each tool will live in its own file in this folder and register itself with a name,
-a description, and a JSON schema for its arguments. The brain hands that list to the
-LLM, the LLM decides when to call one, Stella runs it and feeds the result back.
+How it works:
+1. Each tool is a normal Python function registered with @tool(...), which gives it a name,
+   a description, and a JSON schema for its arguments.
+2. The brain sends those schemas to the LLM along with your message.
+3. If the LLM decides a tool is needed, it replies with a "tool call" (a name plus arguments)
+   instead of talking. Stella runs the function and sends the result back.
+4. The LLM then turns the result into a normal spoken answer.
 
-Nothing here yet. Phase 1 is just the talking loop.
+Safety: tools only do specific, limited things. Nothing here lets the LLM run arbitrary
+commands on your PC. Apps open only from your Start Menu / desktop shortcuts (or aliases you
+set in config.yaml), and websites only open as http(s) links.
+
+Adding a tool: make a new file in this folder, write a function with @tool, and add the module
+name to TOOL_MODULES below.
 """
+
+from __future__ import annotations
+
+import importlib
+import json
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+TOOL_MODULES = ["timers", "apps", "system", "media"]
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict
+    func: Callable[..., str]
+    group: str
+
+
+_REGISTRY: dict[str, Tool] = {}
+
+
+def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None):
+    """Decorator that registers a function as a tool. The function gets (ctx, **arguments)."""
+    def wrap(func):
+        group = func.__module__.rsplit(".", 1)[-1]
+        _REGISTRY[name] = Tool(
+            name=name,
+            description=description,
+            parameters={"type": "object", "properties": properties or {}, "required": required or []},
+            func=func,
+            group=group,
+        )
+        return func
+    return wrap
+
+
+@dataclass
+class ToolContext:
+    """What tools can use: settings, and a way to make Stella speak later (timers)."""
+    config: dict = field(default_factory=dict)
+    announce: Callable[[str], None] = lambda text: print(f"\n[{text}]")
+
+
+class ToolBox:
+    def __init__(self, tools_cfg: dict | None = None, announce: Callable[[str], None] | None = None) -> None:
+        tools_cfg = tools_cfg or {}
+        self.enabled = bool(tools_cfg.get("enabled", True))
+        groups = tools_cfg.get("groups") or TOOL_MODULES
+        for mod in TOOL_MODULES:
+            importlib.import_module(f"{__name__}.{mod}")
+        self.tools = {n: t for n, t in _REGISTRY.items() if t.group in groups} if self.enabled else {}
+        self.ctx = ToolContext(config=tools_cfg)
+        if announce is not None:
+            self.ctx.announce = announce
+
+    def set_announcer(self, announce: Callable[[str], None]) -> None:
+        self.ctx.announce = announce
+
+    def schemas(self) -> list[dict]:
+        return [
+            {"type": "function",
+             "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
+            for t in self.tools.values()
+        ]
+
+    def run(self, name: str, arguments: Any) -> str:
+        t = self.tools.get(name)
+        if t is None:
+            return f"error: there is no tool called {name}"
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments) if arguments.strip() else {}
+            except json.JSONDecodeError:
+                arguments = {}
+        arguments = {k: v for k, v in (arguments or {}).items() if k in t.parameters["properties"]}
+        try:
+            return str(t.func(self.ctx, **arguments))
+        except Exception as e:  # never let a broken tool crash the conversation
+            return f"error: {e}"

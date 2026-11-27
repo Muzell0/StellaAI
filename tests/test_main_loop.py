@@ -102,13 +102,15 @@ def test_full_hands_free_conversation(monkeypatch):
     ev.put(("command", "tell me a joke"))
     ev.put(("command", "Hey Stella, another one"))         # name again during follow-up gets stripped
     ev.put(("typed", "typed works too"))
+    ev.put(("announce", "Your pizza timer is done."))      # a timer finishing between turns
     ev.put(("command", "goodbye Stella"))
     t.join(timeout=5)
     assert not t.is_alive()
 
     assert brain.heard == ["what time is it?", "tell me a joke", "another one", "typed works too"]
     assert speaker.said[-1] == "Shutting down. Later."
-    assert speaker.chimes == ["sleep", "wake"]
+    assert "Your pizza timer is done." in speaker.said
+    assert speaker.chimes == ["sleep", "wake", "wake"]
     assert ("capture", 6.0) in lis.calls      # follow-up window after answering
     assert ("capture", 5.0) in lis.calls      # listening after "Stella."
     assert lis.calls[-1] == ("stop",)

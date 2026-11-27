@@ -20,6 +20,9 @@ httpx>=0.27     # talks to Ollama's native API
 kokoro>=0.9.4      # natural local voice (main engine)
 pyttsx3>=2.90      # zero-setup Windows voice (fallback engine)
 
+# Tools
+psutil>=5.9               # PC stats
+
 # Config / env
 PyYAML>=6.0
 python-dotenv>=1.0

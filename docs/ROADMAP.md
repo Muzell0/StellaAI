@@ -26,13 +26,14 @@
 - [ ] Thinking sound / more sound effects
 - [ ] Run as a background app with a tray icon
 
-## Phase 3: Tools (Stella actually does stuff)
-- [ ] Tool-calling loop in the brain
-- [ ] Time, date, timers, alarms
-- [ ] Open apps and websites
-- [ ] PC stats: CPU/GPU temps, usage, VRAM
+## Phase 3: Tools (Stella actually does stuff) (in progress)
+- [x] Tool-calling loop in the brain (Ollama native tools, multi-round)
+- [x] Timers with spoken alerts, list and cancel (time and date were already in the prompt)
+- [ ] Alarms at a clock time
+- [x] Open apps (Start Menu, Store apps, desktop shortcuts, custom aliases) and websites, Google search
+- [x] PC stats: CPU/RAM, GPU temp/usage/VRAM/power, disk, battery, uptime
 - [ ] Weather
-- [ ] Spotify / media control
+- [x] Media control: play/pause, next/previous, volume (media keys, works with Spotify and YouTube)
 - [ ] Google Calendar
 - [ ] Web search (online mode, opt-in)
 

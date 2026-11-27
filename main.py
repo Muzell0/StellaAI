@@ -26,6 +26,7 @@ from stella.brain import Brain, format_stats
 from stella.config import ROOT, load_config
 from stella.speak import Speaker
 from stella.text import SentenceChunker
+from stella.tools import ToolBox
 
 EXIT_WORDS = ("goodbye", "bye", "shut down", "shutdown", "power down", "exit", "quit")
 
@@ -65,6 +66,12 @@ class Stella:
         self.name = cfg["assistant"].get("name", "Stella")
         self.show_timings = bool(cfg["debug"].get("show_timings", False))
 
+    def announce(self, text: str) -> None:
+        """Stella speaks up on her own (a timer finished, etc)."""
+        print(f"\n{CYAN}{self.name}:{RESET} {text}")
+        self.speaker.chime("wake")
+        self.speaker.say(text)
+
     def shutdown_line(self) -> None:
         print(f"{self.name}: Shutting down. Later.")
         self.speaker.say("Shutting down. Later.")
@@ -90,6 +97,10 @@ class Stella:
             return
 
         self.speaker.wait()
+
+        for tool_name, tool_args, result in getattr(self.brain, "last_tool_calls", []):
+            args = ", ".join(f"{k}={v}" for k, v in (tool_args or {}).items())
+            status(f"[tool {tool_name}({args}) -> {result.splitlines()[0][:90]}]")
 
         if self.show_timings and "token" in timings:
             line = f"[first word {timings['token'] - t_heard:.2f}s"
@@ -210,6 +221,9 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
         device=cfg["audio"].get("input_device"),
     )
     listener.start()
+    toolbox = getattr(st.brain, "tools", None)
+    if toolbox is not None:  # timers etc. speak up between turns, never over a reply
+        toolbox.set_announcer(lambda text: events.put(("announce", text)))
 
     def read_stdin():
         for line in sys.stdin:
@@ -256,6 +270,13 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
             if kind == "typed":
                 if payload and not handle(payload, time.perf_counter()):
                     return
+                continue
+
+            if kind == "announce":
+                listener.pause()
+                st.announce(payload)
+                st.speaker.wait()
+                go_idle()
                 continue
 
             if kind == "wake":
@@ -331,8 +352,11 @@ def main() -> int:
     print("[boot] loading voice...")
     speaker = Speaker(cfg["tts"], cfg["audio"])
 
+    toolbox = ToolBox(cfg.get("tools", {}))
+    if toolbox.tools:
+        print(f"[boot] tools: {', '.join(toolbox.tools)}")
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
-    brain = Brain(cfg["llm"], cfg["assistant"])
+    brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
     print("[boot] warming up brain (loads the model into VRAM)...")
     t0 = time.perf_counter()
     try:
@@ -343,6 +367,7 @@ def main() -> int:
         print("[boot] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.")
 
     st = Stella(cfg, brain, speaker)
+    toolbox.set_announcer(st.announce)  # text / push-to-talk: speak right away
 
     stt = None
     if not args.text:
