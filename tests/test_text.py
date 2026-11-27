@@ -79,3 +79,41 @@ def test_links_and_bullets():
 
 def test_emojis_removed():
     assert clean_for_speech("Done 🚀🔥") == "Done"
+
+
+# ---------- fast start ----------
+
+def feed_tokens(chunker, text):
+    """Feed word by word like a real LLM stream."""
+    out = []
+    for word in text.split(" "):
+        out.extend(chunker.feed(word + " "))
+    out.extend(chunker.flush())
+    return out
+
+
+def test_fast_start_cuts_first_chunk_at_comma():
+    text = "It's like a slow, graceful dance, one that has gone on for ages. Pretty wild, honestly."
+    out = feed_tokens(SentenceChunker(fast_start=True), text)
+    assert out[0] == "It's like a slow,"
+    # After the first chunk, it's back to full sentences (commas no longer split).
+    assert out[1:] == ["graceful dance, one that has gone on for ages.", "Pretty wild, honestly."]
+
+
+def test_fast_start_skips_tiny_openers():
+    out = feed_tokens(SentenceChunker(fast_start=True), "Well, the Moon drifts away, slowly. Neat.")
+    assert out[0] == "Well, the Moon drifts away,"
+
+
+def test_fast_start_ignores_number_commas():
+    out = feed_tokens(SentenceChunker(fast_start=True), "That is about 3,800 kilometers away from here. Yep.")
+    assert out == ["That is about 3,800 kilometers away from here.", "Yep."]
+
+
+def test_fast_start_short_answer_unchanged():
+    assert feed_tokens(SentenceChunker(fast_start=True), "It's 5:20 PM.") == ["It's 5:20 PM."]
+
+
+def test_fast_start_off_by_default():
+    text = "It's like a slow, graceful dance. Neat."
+    assert feed_tokens(SentenceChunker(), text) == ["It's like a slow, graceful dance.", "Neat."]

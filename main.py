@@ -127,7 +127,7 @@ def main() -> int:
         # ---------- 3. Think + talk at the same time ----------
         timings: dict[str, float] = {}
         speaker.on_first_audio = lambda: timings.setdefault("audio", time.perf_counter())
-        chunker = SentenceChunker()
+        chunker = SentenceChunker(fast_start=bool(cfg["tts"].get("fast_start", True)))
         print(f"{name}: ", end="", flush=True)
         try:
             for token in brain.stream_reply(user_text):

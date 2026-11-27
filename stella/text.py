@@ -68,13 +68,25 @@ _SENTENCE_END = re.compile(r"""(?<=[.!?])["')\]]*\s+|\n+""")
 # Common abbreviations we shouldn't split on.
 _ABBREVIATIONS = ("mr.", "mrs.", "ms.", "dr.", "vs.", "etc.", "e.g.", "i.e.", "st.", "no.")
 _MAX_CHUNK = 220  # force a split on long run-on sentences so audio doesn't stall
+# Fast start: the FIRST chunk may end at a comma/semicolon/colon instead of waiting for the
+# whole sentence, so Stella starts talking sooner. Needs a few words so it isn't just "Well,".
+_CLAUSE_BREAK = re.compile(r"[,;:](?=\s)")
+_FIRST_MIN_CHARS = 12
+_FIRST_MIN_WORDS = 3
 
 
 class SentenceChunker:
-    """Feed it tokens, get back complete sentences as soon as they're ready."""
+    """Feed it tokens, get back complete sentences as soon as they're ready.
 
-    def __init__(self) -> None:
+    With fast_start=True, the very first chunk is cut at the first comma (if it's long enough),
+    so voice playback starts sooner. Everything after that stays full sentences so the speech
+    still sounds natural.
+    """
+
+    def __init__(self, fast_start: bool = False) -> None:
         self.buf = ""
+        self.fast_start = fast_start
+        self.emitted = False
 
     def feed(self, text: str) -> list[str]:
         self.buf += text
@@ -101,11 +113,29 @@ class SentenceChunker:
             sentences.append(self.buf[: cut + 1].strip())
             self.buf = self.buf[cut + 1:].lstrip()
 
-        return [s for s in sentences if s]
+        if self.fast_start and not self.emitted and not sentences:
+            first = self._first_clause()
+            if first:
+                sentences.append(first)
+
+        sentences = [s for s in sentences if s]
+        if sentences:
+            self.emitted = True
+        return sentences
+
+    def _first_clause(self) -> str | None:
+        for m in _CLAUSE_BREAK.finditer(self.buf):
+            clause = self.buf[: m.end()].strip()
+            if len(clause) >= _FIRST_MIN_CHARS and len(clause.split()) >= _FIRST_MIN_WORDS:
+                self.buf = self.buf[m.end():].lstrip()
+                return clause
+        return None
 
     def flush(self) -> list[str]:
         rest = self.buf.strip()
         self.buf = ""
+        if rest:
+            self.emitted = True
         return [rest] if rest else []
 
 

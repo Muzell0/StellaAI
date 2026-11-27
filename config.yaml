@@ -41,6 +41,7 @@ audio:
 tts:
   engine: kokoro               # kokoro / pyttsx3 / none (text only)
   lead_in_seconds: 0.15        # silence before each line so headsets/Sonar don't clip the first word
+  fast_start: true             # start talking at the first comma instead of waiting for the full first sentence
   kokoro:
     lang_code: b               # b = British English, a = American English
     voice: bf_emma             # British: bf_emma bf_alice bf_isabella bf_lily bm_george bm_daniel bm_lewis bm_fable
