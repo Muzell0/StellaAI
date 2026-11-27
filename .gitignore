@@ -10,6 +10,7 @@ models/
 .env
 
 # ---- Personal data (memory, logs, recordings stay on your machine) ----
+prompts/about_me.md
 data/
 logs/
 recordings/

@@ -6,6 +6,7 @@ assistant:
   name: Stella
   user_name: Angelo            # what Stella calls you
   system_prompt_file: prompts/stella_system.md
+  about_file: prompts/about_me.md   # private notes about you (gitignored). Start from prompts/about_me.example.md
 
 llm:
   # Ollama (default):        http://127.0.0.1:11434/v1

@@ -46,6 +46,12 @@ class Brain:
             prompt_file = ROOT / prompt_file
         self.prompt_template = prompt_file.read_text(encoding="utf-8")
 
+        # Private background about the user (gitignored). Optional: skipped if the file is missing.
+        about_file = Path(assistant_cfg.get("about_file", "prompts/about_me.md"))
+        if not about_file.is_absolute():
+            about_file = ROOT / about_file
+        self.about = about_file.read_text(encoding="utf-8").strip() if about_file.exists() else ""
+
         self.history: list[dict] = []
         self.last_stats: dict = {}
         self._send_think = True  # flips off if the server doesn't understand the "think" field
@@ -59,7 +65,14 @@ class Brain:
         # Date only, NOT the time. The server caches the prompt it already read, and anything
         # that changes at the top (like the minute) forces it to re-read everything.
         today = datetime.now().strftime("%A, %B %d, %Y")
-        prompt = self.prompt_template.format(name=self.name, user_name=self.user_name, today=today)
+        # Plain replace instead of .format(), so a stray { or } in the prompt can't crash boot.
+        prompt = (self.prompt_template
+                  .replace("{name}", self.name)
+                  .replace("{user_name}", self.user_name)
+                  .replace("{today}", today))
+        if self.about:
+            prompt += (f"\n\nWhat you know about {self.user_name} (use it naturally when it's relevant, "
+                       f"never recite it back like a list):\n{self.about}")
         if self.disable_thinking:
             prompt += "\n/no_think"  # Qwen3 soft switch, backup for servers without a think flag
         return prompt

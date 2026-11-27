@@ -109,3 +109,23 @@ def test_localhost_becomes_ipv4():
     brain = Brain({"base_url": "http://localhost:11434/v1"}, {"name": "Stella"})
     assert brain.base_url == "http://127.0.0.1:11434/v1"
     assert brain.provider == "ollama"
+
+
+def test_about_me_loaded_and_braces_safe(server, tmp_path):
+    prompt = tmp_path / "p.md"
+    prompt.write_text("You are {name}. Talk to {user_name}. A brace like {this} must not crash. {today}")
+    about = tmp_path / "about.md"
+    about.write_text("- Studies mechanical engineering")
+    brain = Brain({"base_url": server + "/v1", "provider": "ollama"},
+                  {"name": "Stella", "user_name": "Angelo",
+                   "system_prompt_file": str(prompt), "about_file": str(about)})
+    sp = brain._system_prompt()
+    assert sp.startswith("You are Stella. Talk to Angelo. A brace like {this} must not crash.")
+    assert "What you know about Angelo" in sp
+    assert "- Studies mechanical engineering" in sp
+
+
+def test_missing_about_file_is_fine(server, tmp_path):
+    brain = Brain({"base_url": server + "/v1", "provider": "ollama"},
+                  {"name": "Stella", "user_name": "Angelo", "about_file": str(tmp_path / "nope.md")})
+    assert "What you know about" not in brain._system_prompt()
