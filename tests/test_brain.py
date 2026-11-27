@@ -102,3 +102,10 @@ def test_stats(server):
     line = format_stats(brain.last_stats)
     assert "read 400 tok in 0.08s" in line
     assert "wrote 20 tok @ 67/s" in line
+
+
+def test_localhost_becomes_ipv4():
+    """On Windows, localhost tries IPv6 first and adds ~2s per request."""
+    brain = Brain({"base_url": "http://localhost:11434/v1"}, {"name": "Stella"})
+    assert brain.base_url == "http://127.0.0.1:11434/v1"
+    assert brain.provider == "ollama"

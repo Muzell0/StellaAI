@@ -8,10 +8,10 @@ assistant:
   system_prompt_file: prompts/stella_system.md
 
 llm:
-  # Ollama (default):        http://localhost:11434/v1
-  # KoboldCpp:               http://localhost:5001/v1
-  # LM Studio:               http://localhost:1234/v1
-  base_url: http://localhost:11434/v1
+  # Ollama (default):        http://127.0.0.1:11434/v1
+  # KoboldCpp:               http://127.0.0.1:5001/v1
+  # LM Studio:               http://127.0.0.1:1234/v1
+  base_url: http://127.0.0.1:11434/v1   # use 127.0.0.1, not localhost (localhost adds ~2s on Windows)
   provider: auto               # auto / ollama / openai. auto = Ollama's native API on port 11434, OpenAI-style otherwise
   api_key: local               # local servers ignore this, but the client needs something
   model: qwen3:8b              # any model your server has loaded

@@ -22,7 +22,10 @@ from .text import ThinkFilter
 
 class Brain:
     def __init__(self, llm_cfg: dict, assistant_cfg: dict) -> None:
-        self.base_url = llm_cfg.get("base_url", "http://localhost:11434/v1").rstrip("/")
+        # "localhost" on Windows tries IPv6 first; Ollama only listens on IPv4, so every request
+        # waits ~2s for IPv6 to fail before falling back. 127.0.0.1 goes straight to IPv4.
+        self.base_url = llm_cfg.get("base_url", "http://127.0.0.1:11434/v1").rstrip("/")
+        self.base_url = self.base_url.replace("://localhost", "://127.0.0.1")
         self.api_key = llm_cfg.get("api_key", "local")
         self.model = llm_cfg.get("model", "qwen3:8b")
         self.temperature = float(llm_cfg.get("temperature", 0.7))
@@ -47,6 +50,8 @@ class Brain:
         self.last_stats: dict = {}
         self._send_think = True  # flips off if the server doesn't understand the "think" field
         self._openai = None
+        # One connection reused for every message instead of a new one each time.
+        self._http = httpx.Client(timeout=httpx.Timeout(300.0, connect=5.0))
 
     # ------------------------------------------------------------------ prompts
 
@@ -126,17 +131,16 @@ class Brain:
             body["think"] = False
 
         url = self._ollama_root() + "/api/chat"
-        with httpx.Client(timeout=httpx.Timeout(300.0, connect=5.0)) as client:
-            with client.stream("POST", url, json=body) as r:
-                if r.status_code >= 400:
-                    err = r.read().decode("utf-8", "replace")
-                    if "think" in body and "think" in err.lower():
-                        # Older Ollama or a model without a thinking switch: retry without it.
-                        self._send_think = False
-                        yield from self._stream_ollama(messages, max_tokens)
-                        return
+        retry_without_think = False
+        with self._http.stream("POST", url, json=body) as r:
+            if r.status_code >= 400:
+                err = r.read().decode("utf-8", "replace")
+                if "think" in body and "think" in err.lower():
+                    # Older Ollama or a model without a thinking switch: retry without it.
+                    retry_without_think = True
+                else:
                     raise RuntimeError(f"Ollama error {r.status_code}: {err.strip()}")
-
+            else:
                 for line in r.iter_lines():
                     if not line:
                         continue
@@ -148,6 +152,9 @@ class Brain:
                         yield content
                     if data.get("done"):
                         self.last_stats = _ollama_stats(data)
+        if retry_without_think:
+            self._send_think = False
+            yield from self._stream_ollama(messages, max_tokens)
 
     def _stream_openai(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
         if self._openai is None:

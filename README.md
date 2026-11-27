@@ -104,7 +104,7 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | Setting | What it does |
 |---|---|
 | `llm.model` | Which model the brain uses. Anything you've pulled in Ollama. |
-| `llm.base_url` | Swap servers. Using KoboldCpp instead? Set `http://localhost:5001/v1`. |
+| `llm.base_url` | Swap servers. Using KoboldCpp instead? Set `http://127.0.0.1:5001/v1`. |
 | `stt.model` | Whisper size. `small.en` is the sweet spot. `base.en` is faster, `medium.en` is more accurate. |
 | `tts.kokoro.voice` | Stella's voice. See below. |
 | `audio.input_device` | Which mic. `check_setup.py` lists the numbers. |
