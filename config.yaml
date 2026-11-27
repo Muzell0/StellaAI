@@ -39,6 +39,21 @@ audio:
   start_timeout_seconds: 8     # give up if you don't start talking within this
   max_record_seconds: 20
 
+wake:
+  # auto  = use the trained "Hey Stella" model if models/hey_stella.onnx exists, otherwise the name check
+  # oww   = trained wake word model only     name = Whisper name check ("Stella, what time is it?")
+  # off   = press Enter to talk (same as python main.py --ptt)
+  mode: auto
+  model: models/hey_stella.onnx   # or a built-in like hey_jarvis, just to try the wake word system out
+  threshold: 0.5                  # wake word sensitivity: higher = fewer false wakes, but may miss you
+  names: [Stella]                 # name check: what counts as her name (common mishearings are added for you)
+  follow_up_seconds: 6            # after she answers, keep listening this long so you can reply without her name
+  sounds: true                    # chimes for "listening" and "going back to sleep"
+  show_ignored: false             # name check: print things it heard that weren't for her (handy for testing)
+
+vad:
+  threshold: 0.5                  # how sure the voice detector must be that it's speech (0 to 1)
+
 tts:
   engine: kokoro               # kokoro / pyttsx3 / none (text only)
   lead_in_seconds: 0.0         # silence before each reply; try 0.15 if a Bluetooth headset clips her first word

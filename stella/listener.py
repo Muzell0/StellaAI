@@ -1,0 +1,203 @@
+"""Hands-free listening: the always-on ear.
+
+The mic stays open, and a background thread runs every 32 ms slice of audio through a small
+state machine:
+
+    IDLE      waiting to be addressed.
+              wake-word mode: the "Hey Stella" model scores every slice.
+              name mode:      the voice detector cuts out each thing anyone says and hands it
+                              over so Whisper can check whether it starts with "Stella".
+    CAPTURE   she's been addressed (or just finished answering): record the next thing you say.
+              If you don't start talking before the timeout, she goes back to IDLE.
+    WAITING   the main loop is busy (transcribing, thinking, or Stella is talking).
+              Audio is thrown away so she never hears herself.
+
+It talks to the main loop through an events queue:
+    ("wake", score)        wake word heard
+    ("segment", audio)     name mode: someone said something (might be for her, might not)
+    ("command", audio)     what you said after waking her, or a follow-up
+    ("timeout", None)      woken (or follow-up window) but you didn't say anything
+"""
+
+from __future__ import annotations
+
+import collections
+import queue
+import threading
+
+import numpy as np
+
+from .vad import FRAME, SAMPLE_RATE
+
+FRAME_SECONDS = FRAME / SAMPLE_RATE  # 0.032
+
+IDLE, CAPTURE, WAITING = "idle", "capture", "waiting"
+
+
+class Segmenter:
+    """Cuts one utterance out of a stream of frames using the voice detector."""
+
+    def __init__(self, vad, threshold: float = 0.5, silence_seconds: float = 0.6,
+                 start_frames: int = 2, preroll_seconds: float = 0.3, max_seconds: float = 20.0,
+                 min_speech_seconds: float = 0.2) -> None:
+        self.vad = vad
+        self.threshold = threshold
+        self.keep_threshold = max(0.15, threshold - 0.15)  # easier to keep going than to start
+        self.silence_seconds = silence_seconds
+        self.start_frames = start_frames
+        self.max_frames = int(max_seconds / FRAME_SECONDS)
+        self.min_speech_frames = int(min_speech_seconds / FRAME_SECONDS)
+        self._pre: collections.deque[np.ndarray] = collections.deque(maxlen=max(1, int(preroll_seconds / FRAME_SECONDS)))
+        self.reset()
+
+    def reset(self, timeout: float | None = None) -> None:
+        self.timeout = timeout
+        self.waited = 0.0
+        self.speaking = False
+        self.hot = 0
+        self.quiet = 0.0
+        self.speech_frames = 0
+        self._seg: list[np.ndarray] = []
+        self._pre.clear()
+        self.vad.reset()
+
+    def feed(self, frame: np.ndarray):
+        """Returns None (still going), ("done", audio), or ("timeout", None)."""
+        p = self.vad(frame)
+        if not self.speaking:
+            self._pre.append(frame)
+            self.hot = self.hot + 1 if p >= self.threshold else 0
+            if self.hot >= self.start_frames:
+                self.speaking = True
+                self._seg = list(self._pre)
+                self.speech_frames = self.hot
+                self.quiet = 0.0
+                return None
+            self.waited += FRAME_SECONDS
+            if self.timeout is not None and self.waited >= self.timeout:
+                return ("timeout", None)
+            return None
+
+        self._seg.append(frame)
+        if p >= self.keep_threshold:
+            self.quiet = 0.0
+            self.speech_frames += 1
+        else:
+            self.quiet += FRAME_SECONDS
+        if self.quiet >= self.silence_seconds or len(self._seg) >= self.max_frames:
+            if self.speech_frames < self.min_speech_frames:   # a cough or a click, not speech
+                timeout, waited = self.timeout, self.waited
+                self.reset(timeout)
+                self.waited = waited
+                return None
+            audio = np.concatenate(self._seg).astype(np.float32)
+            self.reset(self.timeout)  # ready for the next utterance
+            return ("done", audio)
+        return None
+
+
+class Listener:
+    def __init__(self, events: queue.Queue, vad, wake_detector=None, *, wake_threshold: float = 0.5,
+                 vad_threshold: float = 0.5, silence_seconds: float = 0.6, device=None) -> None:
+        self.events = events
+        self.wake = wake_detector              # None = name mode
+        self.wake_threshold = wake_threshold
+        self.device = device
+        self.seg = Segmenter(vad, threshold=vad_threshold, silence_seconds=silence_seconds)
+        self.state = WAITING
+        self._lock = threading.Lock()
+        self._frames: queue.Queue[np.ndarray] = queue.Queue()
+        self._flush = False
+        self._stream = None
+        self._carry = np.zeros(0, dtype=np.float32)
+
+    # ------------------------------------------------------------------ control (main thread)
+
+    def idle(self) -> None:
+        """Go back to waiting for the wake word / name."""
+        with self._lock:
+            self.state = IDLE
+            self.seg.reset(None)
+            if self.wake is not None:
+                self.wake.reset()
+            self._flush = True
+
+    def capture(self, timeout: float) -> None:
+        """Record the next thing said, or emit ("timeout", None) if nobody talks within `timeout`."""
+        with self._lock:
+            self.state = CAPTURE
+            self.seg.reset(timeout)
+            self._flush = True
+
+    def pause(self) -> None:
+        with self._lock:
+            self.state = WAITING
+
+    # ------------------------------------------------------------------ audio (background thread)
+
+    def start(self) -> None:
+        import sounddevice as sd
+
+        def callback(indata, frames, time_info, status):
+            self._frames.put(indata[:, 0].copy())
+
+        self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                      blocksize=FRAME, device=self.device, callback=callback)
+        self._stream.start()
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def stop(self) -> None:
+        if self._stream is not None:
+            self._stream.stop()
+            self._stream.close()
+            self._stream = None
+
+    def _worker(self) -> None:
+        while True:
+            block = self._frames.get()
+            if self._flush:
+                # Throw away audio that piled up while we were busy (including Stella's own voice).
+                self._flush = False
+                self._carry = np.zeros(0, dtype=np.float32)
+                while not self._frames.empty():
+                    try:
+                        self._frames.get_nowait()
+                    except queue.Empty:
+                        break
+                continue
+            self.process(block)
+
+    def process(self, block: np.ndarray) -> None:
+        """Handle any amount of 16 kHz float32 audio (split into exact 512-sample frames)."""
+        data = np.concatenate([self._carry, block.astype(np.float32)])
+        n = len(data) // FRAME
+        self._carry = data[n * FRAME:]
+        for i in range(n):
+            self._process_frame(data[i * FRAME:(i + 1) * FRAME])
+
+    def _process_frame(self, frame: np.ndarray) -> None:
+        with self._lock:
+            state = self.state
+            if state == WAITING:
+                return
+
+            if state == IDLE and self.wake is not None:
+                score = self.wake.feed(frame)
+                if score >= self.wake_threshold:
+                    self.wake.reset()
+                    self.state = CAPTURE
+                    self.seg.reset(timeout=5.0)
+                    self.events.put(("wake", score))
+                return
+
+            result = self.seg.feed(frame)
+            if result is None:
+                return
+            kind, audio = result
+            self.state = WAITING  # main loop decides what happens next
+            if kind == "timeout":
+                self.events.put(("timeout", None))
+            elif state == IDLE:
+                self.events.put(("segment", audio))
+            else:
+                self.events.put(("command", audio))

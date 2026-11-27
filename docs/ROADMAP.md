@@ -14,11 +14,16 @@
 - [x] Gapless playback through one open stream, with punctuation-based pauses
 - [x] Type or talk in voice mode
 
-## Phase 2: Feels alive (next)
-- [ ] Wake word: "Hey Stella" (train a custom openWakeWord model) instead of pressing Enter
-- [ ] Silero VAD instead of energy detection (ignores fans, keyboard, music)
+## Phase 2: Feels alive (in progress)
+- [x] Hands-free: always-on mic with a wake state machine
+- [x] Name check wake: "Stella, ..." in one breath (Whisper), works with no training
+- [x] openWakeWord support: drop in models/hey_stella.onnx and she switches automatically
+- [ ] **Train the "Hey Stella" model** (docs/WAKE_WORD.md)
+- [x] Silero VAD instead of energy detection (ignores fans, keyboard, music)
+- [x] Conversation mode: keeps listening for a follow-up after answering
+- [x] Wake and sleep chimes; she never hears herself while talking
 - [ ] Barge-in: start talking and Stella stops to listen
-- [ ] Startup/listening/thinking sound effects
+- [ ] Thinking sound / more sound effects
 - [ ] Run as a background app with a tray icon
 
 ## Phase 3: Tools (Stella actually does stuff)

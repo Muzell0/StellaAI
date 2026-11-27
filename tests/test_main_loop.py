@@ -1,0 +1,116 @@
+"""The hands-free main loop, end to end, with a fake mic, fake Whisper, fake brain, fake voice."""
+
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import main  # noqa: E402
+import stella.listener as listener_mod  # noqa: E402
+import stella.vad as vad_mod  # noqa: E402
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.said, self.chimes = [], []
+        self.on_first_audio = None
+
+    def say(self, text):
+        self.said.append(text)
+
+    def wait(self):
+        pass
+
+    def chime(self, kind):
+        self.chimes.append(kind)
+
+
+class FakeBrain:
+    def __init__(self):
+        self.heard = []
+        self.last_stats = {}
+
+    def stream_reply(self, text):
+        self.heard.append(text)
+        yield "Sure thing."
+
+
+class FakeSTT:
+    """Returns scripted transcripts; the 'audio' payload is just the transcript string."""
+    def transcribe(self, audio):
+        return audio
+
+
+class FakeListener:
+    instance = None
+
+    def __init__(self, events, vad, detector, **kw):
+        self.events = events
+        self.calls = []
+        FakeListener.instance = self
+
+    def start(self):
+        pass
+
+    def stop(self):
+        self.calls.append(("stop",))
+
+    def idle(self):
+        self.calls.append(("idle",))
+
+    def capture(self, timeout):
+        self.calls.append(("capture", timeout))
+
+    def pause(self):
+        self.calls.append(("pause",))
+
+
+class BlockingStdin:
+    def __iter__(self):
+        threading.Event().wait()  # never returns, like a terminal nobody types into
+        return iter(())
+
+
+def test_full_hands_free_conversation(monkeypatch):
+    monkeypatch.setattr(listener_mod, "Listener", FakeListener)
+    monkeypatch.setattr(vad_mod, "load_vad", lambda: vad_mod.EnergyVAD())
+    monkeypatch.setattr(sys, "stdin", BlockingStdin())
+
+    cfg = {
+        "assistant": {"name": "Stella"},
+        "debug": {"show_timings": False},
+        "tts": {"fast_start": True},
+        "audio": {"silence_seconds": 0.6},
+        "wake": {"mode": "name", "follow_up_seconds": 6, "sounds": True},
+        "vad": {"threshold": 0.5},
+    }
+    speaker, brain = FakeSpeaker(), FakeBrain()
+    st = main.Stella(cfg, brain, speaker)
+
+    t = threading.Thread(target=main.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
+    t.start()
+    while FakeListener.instance is None:
+        pass
+    lis = FakeListener.instance
+    ev = lis.events
+
+    ev.put(("segment", "Hey Stella, what time is it?"))   # one breath
+    ev.put(("timeout", None))                              # no follow-up: back to sleep
+    ev.put(("segment", "pass me the chips"))               # not for her
+    ev.put(("segment", "Stella."))                         # name only: chime and listen
+    ev.put(("command", "tell me a joke"))
+    ev.put(("command", "Hey Stella, another one"))         # name again during follow-up gets stripped
+    ev.put(("typed", "typed works too"))
+    ev.put(("command", "goodbye Stella"))
+    t.join(timeout=5)
+    assert not t.is_alive()
+
+    assert brain.heard == ["what time is it?", "tell me a joke", "another one", "typed works too"]
+    assert speaker.said[-1] == "Shutting down. Later."
+    assert speaker.chimes == ["sleep", "wake"]
+    assert ("capture", 6.0) in lis.calls      # follow-up window after answering
+    assert ("capture", 5.0) in lis.calls      # listening after "Stella."
+    assert lis.calls[-1] == ("stop",)
+    # "pass me the chips" just sends her back to waiting
+    assert lis.calls.count(("idle",)) >= 3

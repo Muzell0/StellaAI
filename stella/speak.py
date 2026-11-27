@@ -98,6 +98,16 @@ class Speaker:
         if text and self.backend is not None:
             self._text_q.put(text)
 
+    def chime(self, kind: str) -> None:
+        """Play a UI sound ("wake" or "sleep") right away. Silent in text-only mode."""
+        if self._out is None:
+            return
+        from . import sounds
+
+        sr = self.backend.sample_rate
+        audio = sounds.wake_chime(sr) if kind == "wake" else sounds.sleep_chime(sr)
+        self._out.play(audio)
+
     def wait(self) -> None:
         """Block until everything queued has been spoken."""
         self._text_q.join()

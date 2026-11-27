@@ -3,6 +3,10 @@
 # Speech-to-text (Whisper, fast on Nvidia GPUs)
 faster-whisper>=1.1.0
 
+# Hands-free listening
+silero-vad>=5.1          # voice detector: is someone talking?
+openwakeword>=0.6.0      # "Hey Stella" wake word models
+
 # Audio in/out
 sounddevice>=0.4.6
 soundfile>=0.12

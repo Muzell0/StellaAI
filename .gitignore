@@ -1,10 +1,13 @@
 # ---- Big model files (never commit these, GitHub rejects files over 100MB) ----
-models/
+models/*
 *.gguf
 *.bin
 *.safetensors
 *.onnx
 *.pt
+# ...except wake word models, which are tiny (~200 KB) and worth sharing between your machines
+!models/README.md
+!models/hey_*.onnx
 
 # ---- Secrets ----
 .env

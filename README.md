@@ -1,21 +1,22 @@
 # Stella
 
-A personal AI assistant that runs **100% locally**. You talk, Stella listens, thinks, and talks back. No cloud, no subscriptions, nothing leaves your machine.
+A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and she answers out loud. No cloud, no subscriptions, nothing leaves your machine.
 
 ```
- You speak ──► Whisper (speech-to-text) ──► Local LLM (the brain) ──► Kokoro (voice) ──► Stella speaks
+ "Hey Stella" ──► Whisper (speech-to-text) ──► Local LLM (the brain) ──► Kokoro (voice) ──► Stella speaks
                                                │
                               streams sentence by sentence, so Stella
                               starts talking before she's done thinking
 ```
 
-> **Status: Phase 1 done** (the talking loop, ~1.3s from your last word to her voice, fully offline). Next up: Phase 2. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: wake word, tools, memory, HUD.
+> **Status: Phase 2 in progress.** Hands-free with a wake word, follow-up conversations, and chimes. Phase 1 (the talking loop) is done: ~1.3s from your last word to her voice, fully offline. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: tools, memory, HUD.
 
 ## How it's built
 
 | Part | What it does | Tech |
 |---|---|---|
-| Ears | Records you, detects when you stop talking | `sounddevice` + energy-based voice detection |
+| Wake word | Knows when you're talking to her | [openWakeWord](https://github.com/dscripka/openWakeWord) "Hey Stella" model, or a Whisper name check |
+| Ears | Hears speech (not your keyboard or fan), knows when you stopped | [Silero VAD](https://github.com/snakers4/silero-vad) |
 | Speech-to-text | Turns audio into text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the GPU |
 | Brain | Decides what to say | Any OpenAI-compatible local server: [Ollama](https://ollama.com), KoboldCpp, LM Studio |
 | Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) (82M params, sounds great, runs fast) |
@@ -89,13 +90,20 @@ Test the brain and voice by typing first:
 python main.py --text
 ```
 
-Then the real thing:
+Then the real thing, hands-free:
 
 ```powershell
 python main.py
 ```
 
-Press **Enter**, talk, and stop talking. (You can also just type a message at the prompt instead of talking.) Stella figures out when you're done, then answers out loud. Say **"goodbye"** to shut her down.
+- **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk.
+- **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting.
+- **Type instead:** just type in the window and press Enter, any time.
+- **Shut down:** say or type **"goodbye Stella"**.
+
+Out of the box she uses the **name check** (Whisper listens for her name). For a proper Alexa-style wake word, train "Hey Stella" with [docs/WAKE_WORD.md](docs/WAKE_WORD.md) and drop the file in `models/`. She switches over automatically.
+
+Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mode.
 
 ## Configuration
 
@@ -109,6 +117,10 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `tts.kokoro.voice` | Stella's voice. See below. |
 | `audio.input_device` | Which mic. `check_setup.py` lists the numbers. |
 | `audio.silence_seconds` | How long you can pause before Stella thinks you're done. Raise it if she cuts you off. |
+| `wake.mode` | `auto` (wake word model if you have one, else name check), `oww`, `name`, or `off` (press Enter). |
+| `wake.threshold` | Wake word sensitivity. Lower if she misses you, higher if she wakes up randomly. |
+| `wake.follow_up_seconds` | How long she keeps listening after answering, so you can reply without her name. |
+| `wake.sounds` | Turn the chimes on or off. |
 
 ### Voices
 
@@ -138,14 +150,20 @@ On an 8GB card, use `stt.model: base.en` or run Whisper on CPU (`stt.device: cpu
 **"cublas64_12.dll not found" or a cuDNN error**
 Stella automatically falls back to running Whisper on the CPU, so it still works, just slower. To fix GPU Whisper, make sure step 3 worked: `check_setup.py` should say `PyTorch CUDA: NVIDIA GeForce RTX...`. If it says no CUDA, run `pip uninstall torch` and redo step 3.
 
-**Stella doesn't hear me / never starts recording**
-Your mic might be too quiet for the auto-calibrated threshold. Look at the `mic threshold` number at boot, then set `audio.energy_threshold` in the config to something lower (try `0.005`). Also check you're using the right mic (`audio.input_device`).
+**Stella doesn't hear me (hands-free)**
+Check you're using the right mic (`audio.input_device`, numbers from `check_setup.py`). If she hears you but ignores you in name-check mode, set `wake.show_ignored: true` to see what Whisper thought you said; if it keeps spelling her name oddly, add that spelling to `wake.names`. You can also lower `vad.threshold` to `0.4`.
+
+**Stella wakes up on her own / from YouTube or Discord**
+In name-check mode, anything that starts with "Stella" counts, including other people. Train the real wake word ([docs/WAKE_WORD.md](docs/WAKE_WORD.md)). With the wake word model, raise `wake.threshold`.
+
+**Push-to-talk mode doesn't hear me / never starts recording**
+Your mic might be too quiet for the auto-calibrated threshold. Look at the `mic threshold` number at boot, then set `audio.energy_threshold` in the config to something lower (try `0.005`).
 
 **Stella cuts me off mid-sentence**
 Raise `audio.silence_seconds` to `1.2` or so.
 
-**Stella starts recording from background noise**
-Set `audio.energy_threshold` higher (try `0.02`), or lower your mic gain.
+**Push-to-talk starts recording from background noise**
+Set `audio.energy_threshold` higher (try `0.02`), or lower your mic gain. (Hands-free mode uses a speech detector instead, so this shouldn't happen there.)
 
 **"couldn't reach the LLM"**
 Ollama isn't running, or the model name is wrong. Open the Ollama app, or run `ollama list` to see what you have.
@@ -163,8 +181,15 @@ StellaAI/
 ├── main.py                 the main loop
 ├── config.yaml             all settings
 ├── prompts/stella_system.md   Stella's personality
+├── prompts/about_me.md     private notes about you (gitignored; start from about_me.example.md)
+├── models/                 wake word model goes here (hey_stella.onnx)
 ├── stella/
-│   ├── audio.py            mic + voice detection
+│   ├── listener.py         hands-free: always-on mic, wake, follow-up
+│   ├── wake.py             "Hey Stella" model + name check
+│   ├── vad.py              Silero voice detector
+│   ├── audio.py            push-to-talk mic
+│   ├── player.py           gapless audio output + natural pauses
+│   ├── sounds.py           chimes
 │   ├── stt.py              Whisper speech-to-text
 │   ├── brain.py            talks to the local LLM
 │   ├── speak.py            Kokoro TTS + playback pipeline
@@ -173,11 +198,11 @@ StellaAI/
 │   └── tools/              Phase 3: things Stella can DO
 ├── scripts/check_setup.py  diagnose your install
 ├── tests/                  run with: python -m pytest
-└── docs/ROADMAP.md
+└── docs/                   ROADMAP.md, WAKE_WORD.md
 ```
 
 ## Rules for this repo
 
-- **Never commit models.** They go in `models/` (gitignored) or wherever Ollama keeps them.
+- **Never commit models.** They go in `models/` (gitignored) or wherever Ollama keeps them. The one exception is the tiny wake word model, `models/hey_*.onnx`.
 - **Never commit secrets.** API keys go in `.env` (gitignored). Copy `.env.example` to start.
 - **Never commit personal data.** Memory files, logs, and recordings go in `data/`, `logs/`, `recordings/` (all gitignored).
