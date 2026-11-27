@@ -34,13 +34,17 @@ audio:
   input_device: null           # null = system default mic. Run scripts/check_setup.py to list devices
   output_device: null          # null = system default speakers/headset
   energy_threshold: null       # null = auto-calibrate from room noise at startup
-  silence_seconds: 0.8         # how long you stay quiet before Stella assumes you're done
+  silence_seconds: 0.6         # how long you stay quiet before Stella assumes you're done (raise if she cuts you off)
   start_timeout_seconds: 8     # give up if you don't start talking within this
   max_record_seconds: 20
 
 tts:
   engine: kokoro               # kokoro / pyttsx3 / none (text only)
-  lead_in_seconds: 0.15        # silence before each line so headsets/Sonar don't clip the first word
+  lead_in_seconds: 0.0         # silence before each reply; try 0.15 if a Bluetooth headset clips her first word
+  pauses:                      # breathing room between chunks, in seconds
+    sentence: 0.22             # after . ! ?
+    comma: 0.10                # after , ; :
+    split: 0.02                # after a mid-sentence fast-start split
   fast_start: true             # start talking at the first comma instead of waiting for the full first sentence
   kokoro:
     lang_code: b               # b = British English, a = American English

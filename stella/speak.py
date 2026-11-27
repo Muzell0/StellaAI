@@ -1,6 +1,6 @@
 """Text-to-speech with a two-stage pipeline so Stella talks with no gaps.
 
-    sentence queue --> [synth thread] --> audio queue --> [playback thread] --> speakers
+    sentence queue --> [synth thread] --> audio queue --> [playback thread] --> one open stream --> speakers
 
 While sentence 1 is PLAYING, sentence 2 is already being SYNTHESIZED. That overlap plus
 sentence streaming from the brain is what makes Stella start talking almost instantly.
@@ -62,9 +62,13 @@ class Speaker:
     def __init__(self, tts_cfg: dict, audio_cfg: dict) -> None:
         self.engine_name = tts_cfg.get("engine", "kokoro")
         self.output_device = audio_cfg.get("output_device")
-        # A bit of silence before each line. Virtual audio devices (SteelSeries Sonar, Bluetooth)
-        # can swallow the first fraction of a second while they wake up, which eats short words.
-        self.lead_in = float(tts_cfg.get("lead_in_seconds", 0.15))
+        # Optional silence before the first chunk of each reply. Not normally needed now that
+        # the output stream stays open, but some Bluetooth headsets still like a moment.
+        self.lead_in = float(tts_cfg.get("lead_in_seconds", 0.0))
+        pauses = tts_cfg.get("pauses", {}) or {}
+        self.pause_sentence = float(pauses.get("sentence", 0.22))
+        self.pause_clause = float(pauses.get("comma", 0.10))
+        self.pause_split = float(pauses.get("split", 0.02))
 
         if self.engine_name == "kokoro":
             self.backend = KokoroBackend(tts_cfg.get("kokoro", {}))
@@ -77,12 +81,17 @@ class Speaker:
 
         self.on_first_audio = None  # optional callback, used for latency timing
         self._text_q: queue.Queue[str] = queue.Queue()
-        self._audio_q: queue.Queue[tuple[np.ndarray, int]] = queue.Queue()
+        self._audio_q: queue.Queue[tuple[np.ndarray, int, str]] = queue.Queue()
+        self._out = None
 
         if self.backend is not None:
-            threading.Thread(target=self._synth_worker, daemon=True).start()
             if not self.backend.direct:
+                from .player import AudioOut  # only voice output needs the audio device
+
+                self._out = AudioOut(self.backend.sample_rate, device=self.output_device)
+                self._out.start()
                 threading.Thread(target=self._play_worker, daemon=True).start()
+            threading.Thread(target=self._synth_worker, daemon=True).start()
 
     def say(self, text: str) -> None:
         text = clean_for_speech(text)
@@ -93,6 +102,8 @@ class Speaker:
         """Block until everything queued has been spoken."""
         self._text_q.join()
         self._audio_q.join()
+        if self._out is not None:
+            self._out.wait()
 
     def _fire_first_audio(self) -> None:
         cb, self.on_first_audio = self.on_first_audio, None
@@ -109,22 +120,25 @@ class Speaker:
                 else:
                     audio = self.backend.synth(text)
                     if audio is not None and len(audio):
-                        self._audio_q.put((audio, self.backend.sample_rate))
+                        self._audio_q.put((audio, self.backend.sample_rate, text))
             except Exception as e:
                 print(f"\n[tts] error: {e}")
             finally:
                 self._text_q.task_done()
 
     def _play_worker(self) -> None:
-        from .audio import play_audio  # imported here so text-only mode never needs audio libs
+        from .player import pause_after, trim_silence
 
         while True:
-            audio, sr = self._audio_q.get()
+            audio, sr, text = self._audio_q.get()
             try:
+                audio = trim_silence(audio, sr)
+                gap = pause_after(text, self.pause_sentence, self.pause_clause, self.pause_split)
+                parts = [audio, np.zeros(int(sr * gap), dtype=np.float32)]
+                if self.lead_in > 0 and self._out.is_idle():
+                    parts.insert(0, np.zeros(int(sr * self.lead_in), dtype=np.float32))
                 self._fire_first_audio()
-                if self.lead_in > 0:
-                    audio = np.concatenate([np.zeros(int(sr * self.lead_in), dtype=np.float32), audio])
-                play_audio(audio, sr, device=self.output_device)
+                self._out.play(np.concatenate(parts))
             except Exception as e:
                 print(f"\n[audio] playback error: {e}")
             finally:

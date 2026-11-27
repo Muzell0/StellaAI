@@ -25,7 +25,7 @@ class Microphone:
         self.sr = int(cfg.get("sample_rate", 16000))
         self.device = cfg.get("input_device")
         self.threshold = cfg.get("energy_threshold")
-        self.silence_seconds = float(cfg.get("silence_seconds", 0.8))
+        self.silence_seconds = float(cfg.get("silence_seconds", 0.6))
         self.start_timeout = float(cfg.get("start_timeout_seconds", 8))
         self.max_seconds = float(cfg.get("max_record_seconds", 20))
         self.block = int(self.sr * 0.03)  # 30 ms blocks
