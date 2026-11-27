@@ -95,7 +95,7 @@ Then the real thing:
 python main.py
 ```
 
-Press **Enter**, talk, and stop talking. Stella figures out when you're done, then answers out loud. Say **"goodbye"** to shut her down.
+Press **Enter**, talk, and stop talking. (You can also just type a message at the prompt instead of talking.) Stella figures out when you're done, then answers out loud. Say **"goodbye"** to shut her down.
 
 ## Configuration
 

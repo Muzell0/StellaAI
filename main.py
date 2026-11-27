@@ -1,6 +1,6 @@
 """Stella - Phase 1: the talking loop.
 
-    python main.py            voice mode (press Enter, talk, Stella answers out loud)
+    python main.py            voice mode (press Enter and talk, or just type a message)
     python main.py --text     text mode (type instead of talk, great for testing)
     python main.py --quiet    no voice output, text replies only
 """
@@ -95,21 +95,26 @@ def main() -> int:
                 user_text = input("You: ").strip()
                 t_heard = time.perf_counter()
             else:
-                input("[Enter] to talk...")
-                print("  listening...")
-                audio = mic.record_utterance()
-                if audio is None:
-                    print("  (didn't catch anything)\n")
-                    continue
-                t_end_speech = time.perf_counter()
-                user_text = stt.transcribe(audio)
-                t_heard = time.perf_counter()
-                if not user_text:
-                    print("  (couldn't make that out)\n")
-                    continue
-                print(f"You: {user_text}")
-                if show_timings:
-                    print(f"  [stt {t_heard - t_end_speech:.2f}s]")
+                typed = input("[Enter] to talk, or type a message: ").strip()
+                if typed:
+                    # Typed instead of talking: skip the mic and Whisper entirely.
+                    user_text = typed
+                    t_heard = time.perf_counter()
+                else:
+                    print("  listening...")
+                    audio = mic.record_utterance()
+                    if audio is None:
+                        print("  (didn't catch anything)\n")
+                        continue
+                    t_end_speech = time.perf_counter()
+                    user_text = stt.transcribe(audio)
+                    t_heard = time.perf_counter()
+                    if not user_text:
+                        print("  (couldn't make that out)\n")
+                        continue
+                    print(f"You: {user_text}")
+                    if show_timings:
+                        print(f"  [stt {t_heard - t_end_speech:.2f}s]")
         except (KeyboardInterrupt, EOFError):
             print()
             break
