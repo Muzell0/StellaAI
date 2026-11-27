@@ -117,3 +117,28 @@ def test_fast_start_short_answer_unchanged():
 def test_fast_start_off_by_default():
     text = "It's like a slow, graceful dance. Neat."
     assert feed_tokens(SentenceChunker(), text) == ["It's like a slow, graceful dance.", "Neat."]
+
+
+def test_fast_start_cuts_before_pause_word_when_no_comma():
+    text = ("Black holes are regions in space where gravity is so strong that not even light can escape. "
+            "They form when massive stars collapse.")
+    out = feed_tokens(SentenceChunker(fast_start=True), text)
+    assert out[0] == "Black holes are regions in space"
+    assert out[1] == "where gravity is so strong that not even light can escape."
+    assert out[2] == "They form when massive stars collapse."
+
+
+def test_pause_word_needs_enough_words_first():
+    # "when" comes after only 2 words, so no early cut; whole sentence comes out together.
+    out = feed_tokens(SentenceChunker(fast_start=True), "Call me when you get home. Thanks.")
+    assert out == ["Call me when you get home.", "Thanks."]
+
+
+def test_pause_word_not_matched_inside_other_words():
+    out = feed_tokens(SentenceChunker(fast_start=True), "The somewhere butterfly whenever landed softly today. Ok.")
+    assert out == ["The somewhere butterfly whenever landed softly today.", "Ok."]
+
+
+def test_comma_still_wins_over_pause_word():
+    out = feed_tokens(SentenceChunker(fast_start=True), "Here's a wild one, the Moon drifts away because of tides. Neat.")
+    assert out[0] == "Here's a wild one,"

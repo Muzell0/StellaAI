@@ -73,6 +73,13 @@ _MAX_CHUNK = 220  # force a split on long run-on sentences so audio doesn't stal
 _CLAUSE_BREAK = re.compile(r"[,;:](?=\s)")
 _FIRST_MIN_CHARS = 12
 _FIRST_MIN_WORDS = 3
+# No comma in the first sentence? Cut right before a word where people naturally pause,
+# once there are enough words before it to sound like a complete thought.
+_PAUSE_WORD = re.compile(
+    r"\s(?=(?:where|which|because|when|while|but|although|though|unless|since|so that|until)\s)",
+    re.IGNORECASE,
+)
+_PAUSE_MIN_WORDS = 5
 
 
 class SentenceChunker:
@@ -128,6 +135,13 @@ class SentenceChunker:
             clause = self.buf[: m.end()].strip()
             if len(clause) >= _FIRST_MIN_CHARS and len(clause.split()) >= _FIRST_MIN_WORDS:
                 self.buf = self.buf[m.end():].lstrip()
+                return clause
+        for m in _PAUSE_WORD.finditer(self.buf):
+            clause = self.buf[: m.start()].strip()
+            # The regex only matches once the pause word is complete (a space follows it),
+            # so "when" never matches the start of "whenever".
+            if len(clause.split()) >= _PAUSE_MIN_WORDS:
+                self.buf = self.buf[m.start():].lstrip()
                 return clause
         return None
 
