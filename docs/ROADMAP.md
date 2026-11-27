@@ -1,6 +1,6 @@
 # Stella Roadmap
 
-## Phase 1: The talking loop ✅ (current)
+## Phase 1: The talking loop ✅ (done)
 - [x] Record from mic with automatic end-of-speech detection
 - [x] Whisper speech-to-text on GPU, with CPU fallback
 - [x] Local LLM brain over the OpenAI-compatible API (Ollama / KoboldCpp / LM Studio)
@@ -8,9 +8,13 @@
 - [x] Sentence streaming + overlapped synth/playback for low latency
 - [x] Strip `<think>` reasoning and markdown so Stella never reads them aloud
 - [x] Text mode for testing, setup checker, latency timings
-- [ ] **Get it running on the laptop and tune mic/voice settings**
+- [x] Running on the laptop (RTX 4080): Whisper on CUDA, Qwen3 8B fully on GPU
+- [x] Latency tuning: thinking off, cache-stable prompt, model warmup, IPv4 instead of localhost (82s -> 0.06s first word)
+- [x] Fast start: begin speaking at the first comma or natural pause
+- [x] Gapless playback through one open stream, with punctuation-based pauses
+- [x] Type or talk in voice mode
 
-## Phase 2: Feels alive
+## Phase 2: Feels alive (next)
 - [ ] Wake word: "Hey Stella" (train a custom openWakeWord model) instead of pressing Enter
 - [ ] Silero VAD instead of energy detection (ignores fans, keyboard, music)
 - [ ] Barge-in: start talking and Stella stops to listen

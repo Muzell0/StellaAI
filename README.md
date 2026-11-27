@@ -9,7 +9,7 @@ A personal AI assistant that runs **100% locally**. You talk, Stella listens, th
                               starts talking before she's done thinking
 ```
 
-> **Status: Phase 1** (the talking loop). See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: wake word, tools, memory, HUD.
+> **Status: Phase 1 done** (the talking loop, ~1.3s from your last word to her voice, fully offline). Next up: Phase 2. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: wake word, tools, memory, HUD.
 
 ## How it's built
 
