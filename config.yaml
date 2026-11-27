@@ -12,12 +12,14 @@ llm:
   # KoboldCpp:               http://localhost:5001/v1
   # LM Studio:               http://localhost:1234/v1
   base_url: http://localhost:11434/v1
+  provider: auto               # auto / ollama / openai. auto = Ollama's native API on port 11434, OpenAI-style otherwise
   api_key: local               # local servers ignore this, but the client needs something
   model: qwen3:8b              # any model your server has loaded
   temperature: 0.7
   max_tokens: 400              # keeps spoken replies from rambling
   history_turns: 12            # how many back-and-forths Stella remembers this session
   disable_thinking: true       # Qwen3 "thinking" adds a lot of delay; this turns it off
+  keep_alive: 30m              # how long Ollama keeps the model in VRAM after the last message (-1 = forever)
 
 stt:
   # tiny.en / base.en / small.en / medium.en / distil-large-v3 / large-v3
@@ -38,6 +40,7 @@ audio:
 
 tts:
   engine: kokoro               # kokoro / pyttsx3 / none (text only)
+  lead_in_seconds: 0.15        # silence before each line so headsets/Sonar don't clip the first word
   kokoro:
     lang_code: b               # b = British English, a = American English
     voice: bf_emma             # British: bf_emma bf_alice bf_isabella bf_lily bm_george bm_daniel bm_lewis bm_fable

@@ -1,16 +1,20 @@
-"""Stella's brain: talks to a local LLM server through the OpenAI-compatible API.
+"""Stella's brain: talks to a local LLM server.
 
-Works with Ollama, KoboldCpp, LM Studio, llama.cpp server, vLLM... anything that speaks
-the OpenAI chat format. Swap servers by changing `llm.base_url` in config.yaml.
+Two ways to talk to it:
+- "ollama": Ollama's native API. Lets us hard-disable Qwen3's hidden "thinking", keep the
+  model loaded in VRAM between messages, and read real speed stats. Default for Ollama.
+- "openai": the OpenAI-compatible API. Works with KoboldCpp, LM Studio, llama.cpp server,
+  vLLM, and Ollama too. Swap servers by changing `llm.base_url` in config.yaml.
 """
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
-from openai import OpenAI
+import httpx
 
 from .config import ROOT
 from .text import ThinkFilter
@@ -18,15 +22,19 @@ from .text import ThinkFilter
 
 class Brain:
     def __init__(self, llm_cfg: dict, assistant_cfg: dict) -> None:
-        self.client = OpenAI(
-            base_url=llm_cfg.get("base_url", "http://localhost:11434/v1"),
-            api_key=llm_cfg.get("api_key", "local"),
-        )
+        self.base_url = llm_cfg.get("base_url", "http://localhost:11434/v1").rstrip("/")
+        self.api_key = llm_cfg.get("api_key", "local")
         self.model = llm_cfg.get("model", "qwen3:8b")
         self.temperature = float(llm_cfg.get("temperature", 0.7))
         self.max_tokens = int(llm_cfg.get("max_tokens", 400))
         self.history_turns = int(llm_cfg.get("history_turns", 12))
-        self.disable_thinking = bool(llm_cfg.get("disable_thinking", False))
+        self.disable_thinking = bool(llm_cfg.get("disable_thinking", True))
+        self.keep_alive = llm_cfg.get("keep_alive", "30m")
+
+        provider = llm_cfg.get("provider", "auto")
+        if provider == "auto":
+            provider = "ollama" if ":11434" in self.base_url else "openai"
+        self.provider = provider
 
         self.name = assistant_cfg.get("name", "Stella")
         self.user_name = assistant_cfg.get("user_name", "boss")
@@ -36,48 +44,150 @@ class Brain:
         self.prompt_template = prompt_file.read_text(encoding="utf-8")
 
         self.history: list[dict] = []
+        self.last_stats: dict = {}
+        self._send_think = True  # flips off if the server doesn't understand the "think" field
+        self._openai = None
+
+    # ------------------------------------------------------------------ prompts
 
     def _system_prompt(self) -> str:
-        now = datetime.now().strftime("%A, %B %d, %Y, %I:%M %p")
-        prompt = self.prompt_template.format(name=self.name, user_name=self.user_name, now=now)
+        # Date only, NOT the time. The server caches the prompt it already read, and anything
+        # that changes at the top (like the minute) forces it to re-read everything.
+        today = datetime.now().strftime("%A, %B %d, %Y")
+        prompt = self.prompt_template.format(name=self.name, user_name=self.user_name, today=today)
         if self.disable_thinking:
-            prompt += "\n/no_think"  # Qwen3 soft switch: answer directly, skip reasoning
+            prompt += "\n/no_think"  # Qwen3 soft switch, backup for servers without a think flag
         return prompt
+
+    def _messages(self, user_text: str) -> list[dict]:
+        recent = self.history[-self.history_turns * 2:]
+        # The current time rides along on the newest message only, so the cached prefix
+        # (system prompt + older turns) never changes.
+        now = datetime.now().strftime("%I:%M %p").lstrip("0")
+        latest = {"role": "user", "content": f"{user_text}\n\n[current time: {now}]"}
+        return [{"role": "system", "content": self._system_prompt()}] + recent + [latest]
+
+    # ------------------------------------------------------------------ public
 
     def stream_reply(self, user_text: str) -> Iterator[str]:
         """Yields Stella's reply piece by piece as the model generates it."""
-        self.history.append({"role": "user", "content": user_text})
-        recent = self.history[-self.history_turns * 2:]
-        messages = [{"role": "system", "content": self._system_prompt()}] + recent
-
-        stream = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            stream=True,
-        )
+        messages = self._messages(user_text)
+        stream = self._stream_ollama(messages) if self.provider == "ollama" else self._stream_openai(messages)
 
         think = ThinkFilter()
         reply: list[str] = []
-        try:
-            for chunk in stream:
-                if not chunk.choices:
-                    continue
-                piece = think.feed(chunk.choices[0].delta.content or "")
-                if piece:
-                    reply.append(piece)
-                    yield piece
-            tail = think.flush()
-            if tail:
-                reply.append(tail)
-                yield tail
-        finally:
-            full = "".join(reply).strip()
-            if full:
-                self.history.append({"role": "assistant", "content": full})
-            else:
-                self.history.pop()  # don't leave a dangling user message if nothing came back
+        for piece in stream:
+            piece = think.feed(piece)
+            if piece:
+                reply.append(piece)
+                yield piece
+        tail = think.flush()
+        if tail:
+            reply.append(tail)
+            yield tail
+
+        full = "".join(reply).strip()
+        if full:
+            self.history.append({"role": "user", "content": user_text})
+            self.history.append({"role": "assistant", "content": full})
+
+    def warmup(self) -> None:
+        """Loads the model into VRAM and pre-reads the system prompt so message #1 is fast."""
+        messages = [{"role": "system", "content": self._system_prompt()},
+                    {"role": "user", "content": "Reply with just: ok"}]
+        if self.provider == "ollama":
+            for _ in self._stream_ollama(messages, max_tokens=1):
+                pass
+        else:
+            for _ in self._stream_openai(messages, max_tokens=1):
+                pass
 
     def reset(self) -> None:
         self.history.clear()
+
+    # ------------------------------------------------------------------ backends
+
+    def _ollama_root(self) -> str:
+        url = self.base_url
+        return url[: -len("/v1")] if url.endswith("/v1") else url
+
+    def _stream_ollama(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+            "keep_alive": self.keep_alive,
+            "options": {
+                "temperature": self.temperature,
+                "num_predict": max_tokens or self.max_tokens,
+            },
+        }
+        if self.disable_thinking and self._send_think:
+            body["think"] = False
+
+        url = self._ollama_root() + "/api/chat"
+        with httpx.Client(timeout=httpx.Timeout(300.0, connect=5.0)) as client:
+            with client.stream("POST", url, json=body) as r:
+                if r.status_code >= 400:
+                    err = r.read().decode("utf-8", "replace")
+                    if "think" in body and "think" in err.lower():
+                        # Older Ollama or a model without a thinking switch: retry without it.
+                        self._send_think = False
+                        yield from self._stream_ollama(messages, max_tokens)
+                        return
+                    raise RuntimeError(f"Ollama error {r.status_code}: {err.strip()}")
+
+                for line in r.iter_lines():
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    if data.get("error"):
+                        raise RuntimeError(f"Ollama error: {data['error']}")
+                    content = (data.get("message") or {}).get("content") or ""
+                    if content:
+                        yield content
+                    if data.get("done"):
+                        self.last_stats = _ollama_stats(data)
+
+    def _stream_openai(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
+        if self._openai is None:
+            from openai import OpenAI
+            self._openai = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        stream = self._openai.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            temperature=self.temperature,
+            max_tokens=max_tokens or self.max_tokens,
+            stream=True,
+        )
+        self.last_stats = {}
+        for chunk in stream:
+            if chunk.choices:
+                content = chunk.choices[0].delta.content
+                if content:
+                    yield content
+
+
+def _ollama_stats(d: dict) -> dict:
+    """Turns Ollama's nanosecond counters into readable numbers."""
+    ns = 1e9
+    stats = {
+        "load_s": d.get("load_duration", 0) / ns,
+        "prompt_tokens": d.get("prompt_eval_count", 0),
+        "prompt_s": d.get("prompt_eval_duration", 0) / ns,
+        "gen_tokens": d.get("eval_count", 0),
+        "gen_s": d.get("eval_duration", 0) / ns,
+    }
+    stats["gen_tps"] = stats["gen_tokens"] / stats["gen_s"] if stats["gen_s"] else 0.0
+    return stats
+
+
+def format_stats(s: dict) -> str:
+    if not s:
+        return ""
+    parts = []
+    if s.get("load_s", 0) > 0.5:
+        parts.append(f"load {s['load_s']:.1f}s")
+    parts.append(f"read {s['prompt_tokens']} tok in {s['prompt_s']:.2f}s")
+    parts.append(f"wrote {s['gen_tokens']} tok @ {s['gen_tps']:.0f}/s")
+    return "brain: " + " | ".join(parts)

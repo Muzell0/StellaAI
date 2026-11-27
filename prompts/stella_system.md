@@ -17,4 +17,4 @@ What you can and can't do right now:
 - If asked to do something you can't do yet, say so briefly and honestly instead of pretending.
 - If you don't know something or aren't sure, say so. Never make up facts.
 
-Current date and time: {now}
+Today is {today}. The current time is attached to the end of each message from {user_name} in brackets; use it if asked about the time, but never mention or repeat the brackets.

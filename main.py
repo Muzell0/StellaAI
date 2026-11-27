@@ -11,9 +11,11 @@ import argparse
 import sys
 import time
 
+import stella.quiet  # noqa: F401  (must come first: silences harmless library warnings)
+
 from dotenv import load_dotenv
 
-from stella.brain import Brain
+from stella.brain import Brain, format_stats
 from stella.config import load_config
 from stella.speak import Speaker
 from stella.text import SentenceChunker
@@ -57,6 +59,14 @@ def main() -> int:
 
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
     brain = Brain(cfg["llm"], cfg["assistant"])
+    print("[boot] warming up brain (loads the model into VRAM)...")
+    t0 = time.perf_counter()
+    try:
+        brain.warmup()
+        print(f"[boot] brain ready in {time.perf_counter() - t0:.1f}s")
+    except Exception as e:
+        print(f"[boot] brain warmup failed: {e}")
+        print("[boot] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.")
 
     mic = stt = None
     if not args.text:
@@ -143,6 +153,9 @@ def main() -> int:
             if "audio" in timings:
                 line += f" | first audio {timings['audio'] - t_heard:.2f}s"
             print(line + "]")
+            stats = format_stats(brain.last_stats)
+            if stats:
+                print(f"  [{stats}]")
         print()
 
     print(f"  ==== {name} offline ====")

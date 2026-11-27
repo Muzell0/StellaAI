@@ -27,7 +27,7 @@ class KokoroBackend:
         self.voice = cfg.get("voice", "bf_emma")
         self.speed = float(cfg.get("speed", 1.0))
         self.sample_rate = 24000
-        self.pipeline = KPipeline(lang_code=cfg.get("lang_code", "b"))
+        self.pipeline = KPipeline(lang_code=cfg.get("lang_code", "b"), repo_id="hexgrad/Kokoro-82M")
 
     def synth(self, text: str) -> np.ndarray | None:
         parts = []
@@ -62,6 +62,9 @@ class Speaker:
     def __init__(self, tts_cfg: dict, audio_cfg: dict) -> None:
         self.engine_name = tts_cfg.get("engine", "kokoro")
         self.output_device = audio_cfg.get("output_device")
+        # A bit of silence before each line. Virtual audio devices (SteelSeries Sonar, Bluetooth)
+        # can swallow the first fraction of a second while they wake up, which eats short words.
+        self.lead_in = float(tts_cfg.get("lead_in_seconds", 0.15))
 
         if self.engine_name == "kokoro":
             self.backend = KokoroBackend(tts_cfg.get("kokoro", {}))
@@ -119,6 +122,8 @@ class Speaker:
             audio, sr = self._audio_q.get()
             try:
                 self._fire_first_audio()
+                if self.lead_in > 0:
+                    audio = np.concatenate([np.zeros(int(sr * self.lead_in), dtype=np.float32), audio])
                 play_audio(audio, sr, device=self.output_device)
             except Exception as e:
                 print(f"\n[audio] playback error: {e}")
