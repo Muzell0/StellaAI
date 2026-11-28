@@ -51,6 +51,20 @@ def ollama_loaded_mb(base_url: str = "http://127.0.0.1:11434") -> int:
         return 0
 
 
+def brain_on_gpu(base_url: str, model: str) -> float | None:
+    """How much of the loaded model Ollama fit on the GPU (1.0 = all of it), or None if unknown."""
+    try:
+        import httpx
+        r = httpx.get(base_url.rstrip("/").removesuffix("/v1") + "/api/ps", timeout=2.0)
+        for m in r.json().get("models", []):
+            if not model or m.get("name", "").split(":")[0] == model.split(":")[0]:
+                size, vram = m.get("size", 0), m.get("size_vram", 0)
+                return (vram / size) if size else None
+    except Exception:
+        pass
+    return None
+
+
 def running_hogs(names: list[str] | None = None) -> list[str]:
     """Friendly names of GPU-hungry programs that are running right now."""
     if names is None:

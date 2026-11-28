@@ -32,6 +32,7 @@ from stella.knowledge import KnowledgeBase
 from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
+from stella.voices import planned_tags
 from stella.style import drop_repeats, is_assistant_ism, is_repeat, least_repeated, pick_greeting, scrub
 from stella.tools import ToolBox
 from stella.web import NullBus
@@ -51,6 +52,16 @@ LATE_SIGN_OFFS = (   # 11 PM to 5 AM
     "Night, {user}. Actually sleep this time.",
     "It's late, {user}. Get some sleep, goodnight.",
 )
+
+
+def voice_prompt(tags) -> str:
+    """The line that tells her which real sounds her voice can make (Chatterbox Turbo: [chuckle]...)."""
+    if not tags:
+        return ""
+    sounds = ", ".join(f"[{t}]" for t in sorted(tags))
+    return (f"Your voice can make a few real sounds: write {sounds} inline where a person would actually make "
+            "that sound. Use them rarely (most replies have none, never more than one), and never when things "
+            "are serious.")
 
 
 def pick_sign_off(user: str, hour: int, rng=random) -> str:
@@ -526,11 +537,6 @@ def main() -> int:
 
     from stella.gpucheck import report as gpu_report
     gpu_report(base_url=cfg["llm"].get("base_url", "http://127.0.0.1:11434"))   # warns if KoboldCpp etc. are eating GPU memory
-    print(f"[boot] loading voice ({cfg['tts'].get('engine', 'kokoro')})...")
-    speaker = Speaker(cfg["tts"], cfg["audio"])
-    if speaker.engine_name not in (cfg["tts"].get("engine", "kokoro"), "none"):
-        print(f"[boot] voice: fell back to {speaker.engine_name}")
-
     knowledge = KnowledgeBase(cfg["knowledge"].get("sources"))
     for src in cfg["knowledge"].get("sources") or []:
         if isinstance(src, dict) and src.get("path") and not Path(str(src["path"])).is_dir():
@@ -557,11 +563,7 @@ def main() -> int:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
     brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
-    if speaker.tags:   # her voice can actually laugh or sigh (Chatterbox Turbo)
-        sounds = ", ".join(f"[{t}]" for t in sorted(speaker.tags))
-        brain.extra_prompt = (f"Your voice can make a few real sounds: write {sounds} inline where a person "
-                              "would actually make that sound. Use them rarely (most replies have none, never "
-                              "more than one), and never when things are serious.")
+    brain.extra_prompt = voice_prompt(planned_tags(cfg["tts"]))   # can her voice laugh or sigh?
     if log is not None and float(mcfg.get("resume_hours", 6)) > 0:
         brain.history = log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, float(mcfg.get("resume_hours", 6)))
         if brain.history:
@@ -574,6 +576,21 @@ def main() -> int:
     except Exception as e:
         print(f"[boot] brain warmup failed: {e}")
         print("[boot] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.")
+    from stella.gpucheck import brain_on_gpu
+    on_gpu = brain_on_gpu(cfg["llm"].get("base_url", "http://127.0.0.1:11434"), cfg["llm"].get("model", ""))
+    if on_gpu is not None and on_gpu < 0.98:
+        print(f"[boot] WARNING: only {on_gpu:.0%} of her brain fit on the GPU; the rest is running on your CPU.\n"
+              "[boot]   She'll be very slow and your PC will lag. Close GPU-heavy apps (see the GPU memory line\n"
+              "[boot]   above), then restart her. On a 12 GB card with Chatterbox, see docs/VOICES.md.")
+
+    # The voice loads AFTER the brain, so the brain always gets the GPU first. (Loading Chatterbox
+    # first could leave Qwen without room, and Ollama would quietly put part of it on the CPU.)
+    print(f"[boot] loading voice ({cfg['tts'].get('engine', 'kokoro')})...")
+    speaker = Speaker(cfg["tts"], cfg["audio"])
+    if speaker.engine_name not in (cfg["tts"].get("engine", "kokoro"), "none"):
+        print(f"[boot] voice: fell back to {speaker.engine_name}")
+    if set(speaker.tags) != set(planned_tags(cfg["tts"])):   # fell back to a voice that can't laugh
+        brain.extra_prompt = voice_prompt(speaker.tags)
 
     # ---- web page: see her, type to her, tap to talk (http://127.0.0.1:8765)
     inbox: queue.Queue = queue.Queue()

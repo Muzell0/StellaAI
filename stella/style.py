@@ -77,33 +77,59 @@ def drop_repeats(text: str, earlier: list[str], n: int = 5) -> str:
     return least_repeated(sentences, earlier, n) if sentences else text
 
 
-def least_repeated(sentences: list[str], earlier: list[str], n: int = 5) -> str:
-    seen: set[str] = set()
-    for e in earlier:
-        seen |= _grams(e, n)
+QUICK_REPLIES = ("Mm-hm?", "Yeah?", "Go on.", "I'm listening.")
+
+
+def least_repeated(sentences: list[str], earlier: list[str], n: int = 5, rng=random) -> str:
+    """The most original sentence in these pieces. If even that one is a stuck line (mostly a repeat,
+    and said in two or more earlier replies), a short neutral reply instead of the catchphrase."""
+    # Glue pieces back into whole sentences first: a fast-start "You're gonna be busy," on its own
+    # looks new, but the full sentence it belongs to is the catchphrase.
+    whole = [s.strip() for s in _SENTENCE.split(" ".join(sentences)) if s.strip()] or sentences
 
     def overlap(s: str) -> float:
-        g = _grams(s, n)
+        k = max(1, min(n, len(re.findall(r"[a-z0-9']+", s.lower().replace("\u2019", "'")))))
+        g = _grams(s, k)
+        seen = set().union(*(_grams(e, k) for e in earlier)) if earlier else set()
         return len(g & seen) / max(1, len(g))
-    return min(sentences, key=overlap).strip()
+
+    best = min(whole, key=overlap)
+    times = sum(1 for e in earlier if _grams(best, n) & _grams(e, n))
+    return rng.choice(QUICK_REPLIES) if overlap(best) >= 0.75 and times >= 2 else best
 
 
 def is_repeat(sentence: str, earlier: list[str], n: int = 5) -> bool:
-    g = _grams(sentence, n)
-    return bool(g) and any(g & _grams(e, n) for e in earlier)
+    """Is this basically something she already said? Short pieces (like a fast-start "You're gonna
+    be busy,") are checked at their own length, so they can't sneak a catchphrase out a bit at a
+    time. Three words or fewer never count ("Done.", "Got it.")."""
+    words = re.findall(r"[a-z0-9']+", (sentence or "").lower().replace("\u2019", "'"))
+    if len(words) < 4:
+        return False
+    k = min(n, len(words))
+    g = _grams(sentence, k)
+    return bool(g) and any(g & _grams(e, k) for e in earlier)
 
 
-def dedupe_history(history: list[dict]) -> list[dict]:
-    """A copy of the conversation where her replies don't repeat lines she already said, so a stuck
-    catchphrase in memory can't keep teaching her to say it again."""
+def dedupe_history(history: list[dict], n: int = 5) -> list[dict]:
+    """A copy of the conversation she reads, cleaned so a stuck catchphrase can't teach itself:
+    a line she said in two or more replies is removed everywhere (not even the first copy stays as
+    an example), and any other repeat is trimmed from later replies."""
+    replies = [m["content"] for m in history if m.get("role") == "assistant"]
+    counts: Counter = Counter()
+    for r in replies:
+        counts.update(_grams(r, n))
+    stuck = {g for g, c in counts.items() if c >= 2}
     out, said = [], []
     for m in history:
-        if m.get("role") == "assistant":
-            content = drop_repeats(m["content"], said)
-            said.append(m["content"])
-            out.append({**m, "content": content})
-        else:
+        if m.get("role") != "assistant":
             out.append(m)
+            continue
+        keep = [s for s in _SENTENCE.split(m["content"]) if s.strip() and not (_grams(s, n) & stuck)]
+        content = " ".join(keep).strip()
+        if content:
+            content = drop_repeats(content, said)
+        said.append(m["content"])
+        out.append({**m, "content": content or "Mm-hm."})
     return out
 
 NICKNAMES = ("boss", "sir", "dude", "bro", "genius", "champ", "kid", "buddy", "pal", "chief", "my guy")

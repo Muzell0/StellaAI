@@ -290,6 +290,14 @@ class ChatterboxVoice(_HTTPVoice):
 
 # ---------------------------------------------------------------------------- picking one
 
+def planned_tags(tts_cfg: dict) -> frozenset:
+    """The sounds the configured voice will be able to make, known before it loads."""
+    if str(tts_cfg.get("engine", "kokoro")).lower() == "chatterbox" and \
+            str((tts_cfg.get("chatterbox") or {}).get("model", "turbo")) == "turbo":
+        return frozenset(("laugh", "chuckle", "sigh", "gasp"))
+    return frozenset()
+
+
 def _build(engine: str, tts_cfg: dict):
     section = tts_cfg.get(engine, {}) or {}
     if engine == "kokoro":

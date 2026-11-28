@@ -134,7 +134,46 @@ def test_from_angelos_real_log():
     # a reply that's ALL repeats keeps its least repetitive sentence, not the whole thing
     assert drop_repeats(b, [a]) == "We were talking about your EMT classes starting in January and what to expect."
     seen = [m["content"] for m in dedupe_history(hist(a, b, f"January. {leg}")) if m["role"] == "assistant"]
-    assert sum("skipping leg day" in s for s in seen) == 1
+    assert sum("skipping leg day" in s for s in seen) == 0     # stuck lines are purged entirely
     note = StyleTracker("Angelo").note(hist(a, b, f"January. {leg}"), "what's up")
     assert "you keep saying" in note and '"don"' not in note and '"anything"' not in note
     assert clean_pasted("\\- Who I am: \\*Angelo\\*, {user\\_name}") == "- Who I am: *Angelo*, {user_name}"
+
+
+def test_stuck_line_is_gone_from_memory_entirely():
+    from stella.style import QUICK_REPLIES, dedupe_history, least_repeated
+    leg = "You’re gonna be busy, so don’t let me catch you skipping leg day or anything."
+    h = hist(f"We were talking about EMT. {leg}", f"January. {leg}", "Four.")
+    seen = [m["content"] for m in dedupe_history(h) if m["role"] == "assistant"]
+    assert not any("leg day" in s for s in seen)          # not even the first copy
+    assert seen == ["We were talking about EMT.", "January.", "Four."]
+    # a reply that's nothing but the stuck line: a quick neutral reply, not the catchphrase
+    assert least_repeated([leg], [f"January. {leg}", f"Sure. {leg}"]) in QUICK_REPLIES   # stuck: said twice
+    assert least_repeated([leg], [f"January. {leg}"]) == leg                              # said once: fine again
+    assert least_repeated(["Totally new thought here, honestly."], [leg]) == "Totally new thought here, honestly."
+
+
+def test_uh_huh_replay():
+    """His exact 5:53 run: he said "Uh-huh", her whole reply was the stuck line, and the fallback said it anyway."""
+    import main
+    leg = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
+
+    class Brain:
+        history = []
+        for r in (f"January. {leg}", f"We were talking about EMT. {leg}"):
+            history += [{"role": "user", "content": "x"}, {"role": "assistant", "content": r}]
+        last_tool_calls = []
+
+        def stream_reply(self, text):
+            yield leg
+
+    class Spk:
+        on_first_audio = None
+        said = []
+        def say(self, t): self.said.append(t)
+        def wait(self): pass
+
+    spk = Spk()
+    main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk).respond("Uh-huh.", 0.0)
+    from stella.style import QUICK_REPLIES
+    assert len(spk.said) == 1 and spk.said[0] in QUICK_REPLIES
