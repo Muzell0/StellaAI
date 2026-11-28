@@ -5,6 +5,11 @@
 assistant:
   user_name: Your Name
 
+# tts:
+#   pronounce:                    # if she says your name (or any word) wrong
+#     Angelo: /ˈanʤəlˌQ/          # exact sounds for the British voices (American voices: /ˈænʤəlˌO/)
+#     Zettlab: Zet lab            # or a sound-it-out spelling
+
 knowledge:
   sources:                        # folders of notes Stella can search (read-only). Add as many as you like.
     - name: My Vault

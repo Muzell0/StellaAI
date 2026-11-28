@@ -68,6 +68,9 @@ tts:
     lang_code: b               # b = British English, a = American English
     voice: bf_emma             # British: bf_emma bf_alice bf_isabella bf_lily bm_george bm_daniel bm_lewis bm_fable
     speed: 1.05
+  pronounce: {}                # fix words she says wrong. Put yours in config.local.yaml, e.g.
+                               #   Angelo: /ˈanʤəlˌQ/     exact sounds (Kokoro phonemes, see README)
+                               #   Zettlab: Zet lab        or just a sound-it-out spelling
   pyttsx3:
     rate: 185
 

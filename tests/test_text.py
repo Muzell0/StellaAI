@@ -142,3 +142,12 @@ def test_pause_word_not_matched_inside_other_words():
 def test_comma_still_wins_over_pause_word():
     out = feed_tokens(SentenceChunker(fast_start=True), "Here's a wild one, the Moon drifts away because of tides. Neat.")
     assert out[0] == "Here's a wild one,"
+
+
+def test_pronunciations():
+    from stella.speak import apply_pronunciations
+    p = {"Angelo": "/ˈanʤəlˌQ/", "Zettlab": "Zet lab"}
+    assert apply_pronunciations("Night, Angelo. Actually sleep.", p) == "Night, [Angelo](/ˈanʤəlˌQ/). Actually sleep."
+    assert apply_pronunciations("angelo's NAS is a Zettlab", p) == "[angelo](/ˈanʤəlˌQ/)'s NAS is a Zet lab"
+    assert apply_pronunciations("Angelina and angelic stay", p) == "Angelina and angelic stay"   # whole words only
+    assert apply_pronunciations("Hi Angelo", p, kokoro=False) == "Hi Angelo"                      # other voices skip phonemes

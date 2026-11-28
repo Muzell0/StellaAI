@@ -83,7 +83,7 @@ def test_ask_mode_needs_a_real_yes(vault, tmp_path):
     say(box, "I'm doing leg day on Mondays")
     box.run("save_to_vault", {"title": "Leg day", "content": "- Leg day is Monday"})
     say(box, "yeah go ahead")
-    assert "Saved to his vault" in box.run("confirm_vault_save", {})
+    assert box.run("confirm_vault_save", {}).startswith("Saved as")
     assert len(list((vault / "Stella").glob("* Leg day.md"))) == 1
 
 

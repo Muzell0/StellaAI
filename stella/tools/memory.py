@@ -57,7 +57,8 @@ def _do_save(mem, title, content, tags) -> str:
     except Exception as e:  # disk full, permissions, a weird path...
         return f"error: couldn't save the note ({e})"
     mem.pending = None
-    return f"Saved to his vault as \"{mem.writer.folder_name}/{path.stem}\". Tell him in a few words."
+    return (f"Saved as \"{mem.writer.folder_name}/{path.stem}\". Tell him in a few words, talking to him "
+            "(\"saved it to your vault\"), not about him.")
 
 
 @tool(
@@ -82,8 +83,9 @@ def save_to_vault(ctx, title: str, content: str, tags: list | None = None) -> st
         return _do_save(mem, title, content, tags)
     mem.pending = (title, content, tags)
     mem.pending_turn = ctx.turn
-    return ("Not saved yet: you need his OK first. Ask him in one short, natural question if he wants "
-            f"'{title}' saved to his vault. Don't say it's saved. If he says yes, call confirm_vault_save.")
+    return ("Not saved yet: you need his OK first. Ask him in one short, natural question, talking to him, "
+            f"like \"want me to save that to your vault?\" (the note is '{title}'). Don't say it's saved. "
+            "If he says yes, call confirm_vault_save.")
 
 
 @tool(

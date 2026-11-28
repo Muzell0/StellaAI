@@ -178,6 +178,19 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 
 **Your own settings go in `config.local.yaml`** (gitignored). It only needs the lines you want to change; everything else comes from `config.yaml`. Start from `config.local.example.yaml`.
 
+### Pronunciation
+
+If she says a word wrong (your name, a brand, a server name), add it to `tts.pronounce` in `config.local.yaml`:
+
+```yaml
+tts:
+  pronounce:
+    Angelo: /ˈanʤəlˌQ/      # exact sounds, in slashes (Kokoro's phoneme alphabet)
+    Zettlab: Zet lab        # or just a sound-it-out spelling
+```
+
+Slashes mean exact phonemes. Handy pieces for the British voices: `a` as in *cat*, `ɛ` as in *bed*, `ə` the lazy "uh", `Q` as in *low*, `ʤ` as in *jam*, `ˈ` before the stressed syllable. American voices use `æ` for *cat* and `O` for *low* instead. If that's too fiddly, a respelling like `An juh low` works with any voice.
+
 ### Voices
 
 `lang_code: b` (British): `bf_emma`, `bf_alice`, `bf_isabella`, `bf_lily`, `bm_george`, `bm_daniel`, `bm_lewis`, `bm_fable`

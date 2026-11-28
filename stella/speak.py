@@ -58,9 +58,33 @@ class Pyttsx3Backend:
         self._engine.runAndWait()
 
 
+def apply_pronunciations(text: str, pronounce: dict | None, kokoro: bool = True) -> str:
+    """Fix how she says specific words (tts.pronounce in config).
+
+    A value in slashes is exact phonemes for Kokoro, like "Angelo": "/ˈanʤəlˌQ/" (sent as
+    Kokoro's [word](/phonemes/) override). Anything else is a sound-it-out respelling, like
+    "Zettlab": "Zet lab", which works with every voice.
+    """
+    import re
+
+    for word, how in (pronounce or {}).items():
+        how = str(how).strip()
+        if not word or not how:
+            continue
+        pattern = re.compile(rf"(?<![\w\[]){re.escape(str(word))}(?![\w\]])", re.I)
+        if how.startswith("/") and how.endswith("/") and len(how) > 2:
+            if not kokoro:
+                continue  # other voices can't read phonemes
+            text = pattern.sub(lambda m: f"[{m.group(0)}]({how})", text)
+        else:
+            text = pattern.sub(how, text)
+    return text
+
+
 class Speaker:
     def __init__(self, tts_cfg: dict, audio_cfg: dict) -> None:
         self.engine_name = tts_cfg.get("engine", "kokoro")
+        self.pronounce = tts_cfg.get("pronounce") or {}
         self.output_device = audio_cfg.get("output_device")
         # Optional silence before the first chunk of each reply. Not normally needed now that
         # the output stream stays open, but some Bluetooth headsets still like a moment.
@@ -95,6 +119,8 @@ class Speaker:
 
     def say(self, text: str) -> None:
         text = clean_for_speech(text)
+        if text and self.pronounce:
+            text = apply_pronunciations(text, self.pronounce, kokoro=self.engine_name == "kokoro")
         if text and self.backend is not None:
             self._text_q.put(text)
 
