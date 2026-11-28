@@ -191,6 +191,7 @@ body.ascii #hints span,body.ascii #toast{font-family:var(--mono)}
   <div class="sec">
     <h4>Connected</h4>
     <div class="kv"><span>Brain</span><b id="kBrain">–</b></div>
+    <div class="kv"><span>Voice</span><b id="kVoice">–</b></div>
     <div class="kv"><span>Notes</span><b id="kNotes">none</b></div>
     <div class="kv"><span>Mode</span><b id="kMode">–</b></div>
     <div class="kv"><span>Theme</span><b><button class="linkish" id="themeBtn" title="Switch theme (T)">ascii</button></b></div>
@@ -398,6 +399,7 @@ function onEvent(e) {
       $("sN").textContent = e.notes ? e.notes.notes : "0";
       $("sT").textContent = (e.tools || []).length;
       $("kBrain").textContent = e.model || "–";
+      $("kVoice").textContent = e.voice || "–";
       $("kNotes").textContent = e.notes ? `${e.notes.sources.join(", ")} (${e.notes.access || "read-only"})` : "none";
       $("kMode").textContent = e.mode || "–";
       $("msg").placeholder = `Type to ${S.name}…`;

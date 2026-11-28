@@ -477,8 +477,10 @@ def main() -> int:
     name = cfg["assistant"].get("name", "Stella")
     print(f"\n  ==== {name} :: booting ====\n")
 
-    print("[boot] loading voice...")
+    print(f"[boot] loading voice ({cfg['tts'].get('engine', 'kokoro')})...")
     speaker = Speaker(cfg["tts"], cfg["audio"])
+    if speaker.engine_name not in (cfg["tts"].get("engine", "kokoro"), "none"):
+        print(f"[boot] voice: fell back to {speaker.engine_name}")
 
     knowledge = KnowledgeBase(cfg["knowledge"].get("sources"))
     mcfg = cfg.get("memory", {}) or {}
@@ -533,7 +535,8 @@ def main() -> int:
                     "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
                              if knowledge and len(knowledge.sources) == 1 else None,
                     "tools": list(toolbox.tools), "timers": active_timers(),
-                    "model": cfg["llm"].get("model"), "theme": wcfg.get("theme", "eye")}
+                    "model": cfg["llm"].get("model"), "theme": wcfg.get("theme", "eye"),
+                    "voice": speaker.engine_name}
 
         web = WebServer(wcfg, bus, inbox, hello=hello, timers=active_timers)
         try:
@@ -582,6 +585,7 @@ def main() -> int:
     if web is not None:
         time.sleep(0.3)  # let the page hear "offline"
         web.stop()
+    speaker.close()
     print(f"  ==== {name} offline ====")
     return 0
 

@@ -57,7 +57,7 @@ vad:
   threshold: 0.5                  # how sure the voice detector must be that it's speech (0 to 1)
 
 tts:
-  engine: kokoro               # kokoro / pyttsx3 / none (text only)
+  engine: kokoro               # kokoro / chatterbox / elevenlabs / openai / pyttsx3 / none (text only). See docs/VOICES.md
   lead_in_seconds: 0.0         # silence before each reply; try 0.15 if a Bluetooth headset clips her first word
   pauses:                      # breathing room between chunks, in seconds
     sentence: 0.22             # after . ! ?
@@ -71,6 +71,22 @@ tts:
   pronounce: {}                # fix words she says wrong. Put yours in config.local.yaml, e.g.
                                #   Angelo: /ˈanʤəlˌQ/     exact sounds (Kokoro phonemes, see README)
                                #   Zettlab: Zet lab        or just a sound-it-out spelling
+  chatterbox:                  # more human, local. Needs its own venv first: docs/VOICES.md
+    model: turbo                 # turbo (fast, can do [laugh] [chuckle] [sigh]) or standard (has the emotion dial)
+    voice_clip: ""               # a ~10 s WAV to clone, like voices/stella.wav. Empty = Chatterbox's built-in voice
+    exaggeration: 0.5            # standard model only: 0.3 calm ... 0.8 dramatic
+    cfg_weight: 0.5              # standard model only: lower = slower, more deliberate
+    device: cuda
+    port: 8791
+  elevenlabs:                  # cloud. Key goes in .env as ELEVENLABS_API_KEY
+    voice_id: ""                 # from the voice's page on elevenlabs.io
+    model: eleven_flash_v2_5     # flash = fastest. eleven_v3 = most expressive
+    stability: 0.4               # lower = more expressive, higher = steadier
+    similarity_boost: 0.75
+  openai:                      # any OpenAI-style voice server (Kokoro-FastAPI, an Orpheus server, ...)
+    base_url: http://127.0.0.1:8880/v1
+    model: tts-1
+    voice: alloy
   pyttsx3:
     rate: 185
 

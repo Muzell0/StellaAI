@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import stella.player as player  # noqa: E402
 import stella.speak as speak  # noqa: E402
+import stella.voices as voices  # noqa: E402
 from stella.player import AudioOut, pause_after, trim_silence  # noqa: E402
 
 SR = 1000  # tiny fake sample rate keeps the math easy: 1 sample = 1 ms
@@ -70,7 +71,7 @@ class FakeKokoro:
 
 
 def test_speaker_trims_and_adds_natural_pauses(monkeypatch):
-    monkeypatch.setattr(speak, "KokoroBackend", FakeKokoro)
+    monkeypatch.setattr(voices, "KokoroVoice", FakeKokoro)
     monkeypatch.setattr(player.AudioOut, "start", lambda self: None)
     monkeypatch.setattr(player.AudioOut, "wait", lambda self: self._idle.wait())
 

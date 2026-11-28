@@ -51,4 +51,5 @@
 - [ ] Phone access over Tailscale
 - [ ] Clap detection (Iron Man 2 style)
 - [ ] Smart home control (Home Assistant / smart plugs)
-- [ ] Custom voice
+- [x] Plug-and-play voices: Kokoro, Chatterbox (own venv, auto-started server), ElevenLabs, any OpenAI-style server; voice bake-off script
+- [ ] Custom voice (clone or design Stella's own voice)

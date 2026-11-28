@@ -14,48 +14,7 @@ import threading
 import numpy as np
 
 from .text import clean_for_speech
-
-
-class KokoroBackend:
-    """Kokoro: an 82M-parameter TTS model that sounds great and runs fast locally."""
-
-    direct = False
-
-    def __init__(self, cfg: dict) -> None:
-        from kokoro import KPipeline
-
-        self.voice = cfg.get("voice", "bf_emma")
-        self.speed = float(cfg.get("speed", 1.0))
-        self.sample_rate = 24000
-        self.pipeline = KPipeline(lang_code=cfg.get("lang_code", "b"), repo_id="hexgrad/Kokoro-82M")
-
-    def synth(self, text: str) -> np.ndarray | None:
-        parts = []
-        for _graphemes, _phonemes, audio in self.pipeline(text, voice=self.voice, speed=self.speed):
-            if audio is None:
-                continue
-            if hasattr(audio, "detach"):  # torch tensor -> numpy
-                audio = audio.detach().cpu().numpy()
-            parts.append(np.asarray(audio, dtype=np.float32))
-        return np.concatenate(parts) if parts else None
-
-
-class Pyttsx3Backend:
-    """Built-in Windows voice. Robotic, but needs zero setup. Good for testing."""
-
-    direct = True  # plays audio itself instead of returning it
-
-    def __init__(self, cfg: dict) -> None:
-        self.rate = int(cfg.get("rate", 185))
-        self._engine = None  # created inside the worker thread (pyttsx3 is thread-picky)
-
-    def speak(self, text: str) -> None:
-        if self._engine is None:
-            import pyttsx3
-            self._engine = pyttsx3.init()
-            self._engine.setProperty("rate", self.rate)
-        self._engine.say(text)
-        self._engine.runAndWait()
+from .voices import make_voice
 
 
 def apply_pronunciations(text: str, pronounce: dict | None, kokoro: bool = True) -> str:
@@ -94,14 +53,9 @@ class Speaker:
         self.pause_clause = float(pauses.get("comma", 0.10))
         self.pause_split = float(pauses.get("split", 0.02))
 
-        if self.engine_name == "kokoro":
-            self.backend = KokoroBackend(tts_cfg.get("kokoro", {}))
-        elif self.engine_name == "pyttsx3":
-            self.backend = Pyttsx3Backend(tts_cfg.get("pyttsx3", {}))
-        elif self.engine_name == "none":
-            self.backend = None
-        else:
-            raise ValueError(f"Unknown tts.engine '{self.engine_name}' (use kokoro, pyttsx3, or none)")
+        self.backend = make_voice(tts_cfg)   # falls back to Kokoro if the chosen engine can't start
+        self.engine_name = getattr(self.backend, "name", "none")
+        self.phonemes = bool(getattr(self.backend, "phonemes", False))
 
         self.on_first_audio = None  # optional callback, used for latency timing
         self._text_q: queue.Queue[str] = queue.Queue()
@@ -120,7 +74,7 @@ class Speaker:
     def say(self, text: str) -> None:
         text = clean_for_speech(text)
         if text and self.pronounce:
-            text = apply_pronunciations(text, self.pronounce, kokoro=self.engine_name == "kokoro")
+            text = apply_pronunciations(text, self.pronounce, kokoro=self.phonemes)
         if text and self.backend is not None:
             self._text_q.put(text)
 
@@ -138,6 +92,11 @@ class Speaker:
     def level(self) -> float:
         """How loud her voice is right now (0 when silent)."""
         return float(getattr(self._out, "level", 0.0)) if self._out is not None else 0.0
+
+    def close(self) -> None:
+        """Shut down anything the voice started (like the Chatterbox voice server)."""
+        if hasattr(self.backend, "close"):
+            self.backend.close()
 
     def wait(self) -> None:
         """Block until everything queued has been spoken."""

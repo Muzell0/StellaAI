@@ -193,6 +193,8 @@ Slashes mean exact phonemes. Handy pieces for the British voices: `a` as in *cat
 
 ### Voices
 
+Her voice engine is swappable: Kokoro (default, instant), Chatterbox (local, more human, can clone a voice), ElevenLabs (cloud), or any OpenAI-style voice server. One line in config. Setup and a side-by-side bake-off script: [docs/VOICES.md](docs/VOICES.md). The Kokoro voices:
+
 `lang_code: b` (British): `bf_emma`, `bf_alice`, `bf_isabella`, `bf_lily`, `bm_george`, `bm_daniel`, `bm_lewis`, `bm_fable`
 
 `lang_code: a` (American): `af_heart`, `af_bella`, `af_nicole`, `af_sarah`, `am_adam`, `am_michael`, `am_fenrir`
