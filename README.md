@@ -99,7 +99,8 @@ python main.py
 
 - **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk.
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting.
-- **Type instead:** just type in the window and press Enter, any time.
+- **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers, and a black hole that reacts to her: dim while she waits, cool light while she listens, a fast swirl while she thinks, and a pulse with her voice. Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name. Don't want it? `python main.py --no-web`.
+- **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**.
 
 Out of the box she uses the **name check** (Whisper listens for her name). For a proper Alexa-style wake word, train "Hey Stella" with [docs/WAKE_WORD.md](docs/WAKE_WORD.md) and drop the file in `models/`. She switches over automatically.
@@ -116,6 +117,27 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "Open YouTube" / "look up RTX 4080 laptop temps" | open websites, Google search |
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
+| "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
+
+### Connect your notes (Obsidian vault, or any folder of .md files)
+
+Stella can search and read your own notes, so she can answer from what *you* saved. It's read-only: she never edits, moves, or deletes anything.
+
+1. Copy `config.local.example.yaml` to **`config.local.yaml`** (same folder as `config.yaml`).
+2. Point it at your folders:
+
+```yaml
+knowledge:
+  sources:
+    - name: My Vault
+      path: C:\Users\you\Documents\Obsidian\My Vault
+    - name: School Notes          # as many as you want
+      path: D:\School\notes
+```
+
+3. Restart Stella. The boot log says `[boot] notes: My Vault (673 notes, read-only)`.
+
+`config.local.yaml` is gitignored, so your paths (and anything else personal you put there) never get pushed. Any setting from `config.yaml` can be overridden in it. New or edited notes are picked up automatically, no restart needed. The `.obsidian` and `.trash` folders are skipped. On her page, the notes she used show up as orange chips under her answer; click one to open it in Obsidian.
 
 ## Configuration
 
@@ -135,6 +157,10 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `wake.sounds` | Turn the chimes on or off. |
 | `tools.groups` | Which tool groups are on: `timers`, `apps`, `system`, `media`. |
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
+| `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
+| `web.port` / `web.open_browser` | Her page's port, and whether it opens on boot. |
+
+**Your own settings go in `config.local.yaml`** (gitignored). It only needs the lines you want to change; everything else comes from `config.yaml`. Start from `config.local.example.yaml`.
 
 ### Voices
 
@@ -193,7 +219,8 @@ Check the timing line after each reply. If `first word` is big, the LLM is the b
 ```
 StellaAI/
 ├── main.py                 the main loop
-├── config.yaml             all settings
+├── config.yaml             all settings (shared defaults)
+├── config.local.yaml       YOUR settings and note folders (gitignored; start from config.local.example.yaml)
 ├── prompts/stella_system.md   Stella's personality
 ├── prompts/about_me.md     private notes about you (gitignored; start from about_me.example.md)
 ├── models/                 wake word model goes here (hey_stella.onnx)
@@ -208,8 +235,11 @@ StellaAI/
 │   ├── brain.py            talks to the local LLM
 │   ├── speak.py            Kokoro TTS + playback pipeline
 │   ├── text.py             sentence chunking, think-tag filter, markdown cleanup
-│   ├── config.py           loads config.yaml
-│   └── tools/              things Stella can DO: timers, apps, system, media
+│   ├── config.py           loads config.yaml + config.local.yaml
+│   ├── knowledge.py        indexes your notes for search (read-only)
+│   ├── web.py              her page: local server + live event stream
+│   ├── web/index.html      the page itself
+│   └── tools/              things Stella can DO: timers, apps, system, media, notes
 ├── scripts/check_setup.py  diagnose your install
 ├── tests/                  run with: python -m pytest
 └── docs/                   ROADMAP.md, WAKE_WORD.md
@@ -219,4 +249,4 @@ StellaAI/
 
 - **Never commit models.** They go in `models/` (gitignored) or wherever Ollama keeps them. The one exception is the tiny wake word model, `models/hey_*.onnx`.
 - **Never commit secrets.** API keys go in `.env` (gitignored). Copy `.env.example` to start.
-- **Never commit personal data.** Memory files, logs, and recordings go in `data/`, `logs/`, `recordings/` (all gitignored).
+- **Never commit personal data.** Memory files, logs, and recordings go in `data/`, `logs/`, `recordings/` (all gitignored). Personal settings and note folders go in `config.local.yaml` (gitignored).

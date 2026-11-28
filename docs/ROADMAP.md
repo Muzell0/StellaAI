@@ -39,12 +39,13 @@
 
 ## Phase 4: Memory + personality
 - [ ] Long-term memory file of facts about the user
-- [ ] RAG over personal notes and documents
+- [x] Search and read personal notes (any number of Obsidian vaults or .md folders, read-only, BM25, live refresh)
+- [ ] Semantic search over notes (embeddings) on top of keyword search
 - [ ] Conversation summaries so Stella remembers past sessions
 - [ ] Tune the personality prompt; maybe fine-tune a model on Stella's style
 
 ## Phase 5: The flex
-- [ ] HUD visualizer (web page with an animated core that pulses when Stella talks)
+- [x] Her web page: live chat, type or tap to talk, tool and note chips, timers, wake word meter, and a WebGL black hole that reacts to her state and voice
 - [ ] Phone access over Tailscale
 - [ ] Clap detection (Iron Man 2 style)
 - [ ] Smart home control (Home Assistant / smart plugs)

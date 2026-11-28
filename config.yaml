@@ -78,5 +78,16 @@ tools:
     # my notes: C:\Users\angelo\Documents\notes.txt
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
 
+knowledge:
+  # Folders of notes Stella can search and read (read-only): Obsidian vaults or any folder of .md files.
+  # Put YOUR folders in config.local.yaml (private, never pushed), not here. See config.local.example.yaml.
+  sources: []
+
+web:
+  enabled: true                   # Stella's page in your browser (hands-free mode)
+  host: 127.0.0.1                 # 127.0.0.1 = this computer only. Don't change unless you know why.
+  port: 8765
+  open_browser: true              # open the page automatically when Stella boots
+
 debug:
   show_timings: true           # prints latency numbers so you can see what's slow

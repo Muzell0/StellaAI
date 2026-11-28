@@ -64,6 +64,7 @@ class Brain:
         self.tools = tools if (tools is not None and getattr(tools, "tools", None)) else None
         self.last_tool_calls: list[tuple[str, dict, str]] = []
         self._tool_calls: list[dict] = []
+        self.on_tool = None  # optional callback(phase, name, args, result): the web page's tool cards
 
         self.history: list[dict] = []
         self.last_stats: dict = {}
@@ -142,8 +143,12 @@ class Brain:
             for call in self._tool_calls:
                 fn = call.get("function") or {}
                 name, args = fn.get("name", ""), fn.get("arguments") or {}
+                if self.on_tool:
+                    self.on_tool("start", name, args, "")
                 result = self.tools.run(name, args)
                 self.last_tool_calls.append((name, args, result))
+                if self.on_tool:
+                    self.on_tool("done", name, args, result)
                 messages.append({"role": "tool", "tool_name": name, "content": result})
 
         full = "".join(reply).strip()

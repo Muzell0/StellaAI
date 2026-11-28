@@ -7,6 +7,7 @@
 
     python main.py --wake name   force the Whisper name check ("Stella, what time is it?")
     python main.py --wake oww    force the trained wake word model (models/hey_stella.onnx)
+    python main.py --no-web      don't start her web page (http://127.0.0.1:8765)
 """
 
 from __future__ import annotations
@@ -24,9 +25,11 @@ from dotenv import load_dotenv
 
 from stella.brain import Brain, format_stats
 from stella.config import ROOT, load_config
+from stella.knowledge import KnowledgeBase
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.tools import ToolBox
+from stella.web import NullBus
 
 EXIT_WORDS = ("goodbye", "bye", "shut down", "shutdown", "power down", "exit", "quit")
 
@@ -59,33 +62,55 @@ def is_exit(text: str, name: str = "") -> bool:
 class Stella:
     """Everything that turns your words into her spoken reply. Shared by every mode."""
 
-    def __init__(self, cfg: dict, brain: Brain, speaker: Speaker) -> None:
+    def __init__(self, cfg: dict, brain: Brain, speaker: Speaker, bus=None) -> None:
         self.cfg = cfg
         self.brain = brain
         self.speaker = speaker
+        self.bus = bus or NullBus()   # the web page listens here (NullBus = page is off)
+        self.mic = None               # the hands-free Listener, once it exists (for mic levels)
         self.name = cfg["assistant"].get("name", "Stella")
         self.show_timings = bool(cfg["debug"].get("show_timings", False))
+        if hasattr(brain, "on_tool"):
+            brain.on_tool = lambda phase, name, args, result: self.bus.emit(
+                "tool", phase=phase, name=name, args=args or {}, result=(result or "")[:1500])
+
+    def state(self, state: str, **extra) -> None:
+        self.bus.emit("state", state=state, **extra)
 
     def announce(self, text: str) -> None:
         """Stella speaks up on her own (a timer finished, etc)."""
         print(f"\n{CYAN}{self.name}:{RESET} {text}")
+        self.bus.emit("announce", text=text)
+        self.state("speaking")
         self.speaker.chime("wake")
         self.speaker.say(text)
 
     def shutdown_line(self) -> None:
         print(f"{self.name}: Shutting down. Later.")
+        self.bus.emit("reply", text="Shutting down. Later.", tools=[])
+        self.state("offline")
         self.speaker.say("Shutting down. Later.")
         self.speaker.wait()
 
-    def respond(self, user_text: str, t_heard: float) -> None:
+    def respond(self, user_text: str, t_heard: float, via: str = "voice") -> None:
         timings: dict[str, float] = {}
-        self.speaker.on_first_audio = lambda: timings.setdefault("audio", time.perf_counter())
+
+        def first_audio():
+            timings.setdefault("audio", time.perf_counter())
+            self.state("speaking")
+
+        self.speaker.on_first_audio = first_audio
+        self.bus.emit("user", text=user_text, via=via)
+        self.state("thinking")
         chunker = SentenceChunker(fast_start=bool(self.cfg["tts"].get("fast_start", True)))
         print(f"{CYAN}{self.name}:{RESET} ", end="", flush=True)
+        reply: list[str] = []
         try:
             for token in self.brain.stream_reply(user_text):
                 timings.setdefault("token", time.perf_counter())
                 print(token, end="", flush=True)
+                reply.append(token)
+                self.bus.emit("token", text=token)
                 for sentence in chunker.feed(token):
                     self.speaker.say(sentence)
             for sentence in chunker.flush():
@@ -94,8 +119,12 @@ class Stella:
         except Exception as e:
             print(f"\n[brain] couldn't reach the LLM: {e}")
             print("[brain] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.\n")
+            self.bus.emit("error", text="I can't reach my brain. Is Ollama running?")
             return
 
+        tools = [{"name": n, "args": a or {}, "result": (r or "")[:1500]}
+                 for n, a, r in getattr(self.brain, "last_tool_calls", [])]
+        self.bus.emit("reply", text="".join(reply).strip(), tools=tools)
         self.speaker.wait()
 
         for tool_name, tool_args, result in getattr(self.brain, "last_tool_calls", []):
@@ -115,19 +144,48 @@ class Stella:
 
 # ---------------------------------------------------------------------- modes
 
-def run_text(st: Stella) -> None:
-    while True:
-        try:
-            user_text = input("You: ").strip()
-        except (KeyboardInterrupt, EOFError):
-            print()
-            return
-        if not user_text:
-            continue
-        if is_exit(user_text, st.name):
-            st.shutdown_line()
-            return
-        st.respond(user_text, time.perf_counter())
+def run_text(st: Stella, events: queue.Queue | None = None) -> None:
+    """Type in the terminal or on the web page. Both land in one queue, handled in order."""
+    events = events if events is not None else queue.Queue()
+    toolbox = getattr(st.brain, "tools", None)
+    if toolbox is not None:
+        toolbox.set_announcer(lambda text: events.put(("announce", text)))
+
+    def read_stdin():
+        for line in sys.stdin:
+            events.put(("typed", line.strip()))
+        events.put(("eof", None))
+
+    threading.Thread(target=read_stdin, daemon=True).start()
+    st.state("ready")
+    print("You: ", end="", flush=True)
+    try:
+        while True:
+            try:
+                kind, payload = events.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            if kind == "eof":
+                print()
+                return
+            if kind == "announce":
+                st.announce(payload)
+                st.speaker.wait()
+            elif kind == "listen":
+                status("(the mic is off in --text mode)")
+            elif kind in ("typed", "web") and payload:
+                if kind == "web":
+                    print(payload)
+                if is_exit(payload, st.name):
+                    st.shutdown_line()
+                    return
+                st.respond(payload, time.perf_counter(), via="typed")
+            else:
+                continue
+            st.state("ready")
+            print("You: ", end="", flush=True)
+    except KeyboardInterrupt:
+        print()
 
 
 def run_push_to_talk(st: Stella, stt) -> None:
@@ -196,7 +254,7 @@ def setup_wake(cfg: dict, forced: str | None):
     return "name", None
 
 
-def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
+def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue | None = None) -> None:
     from stella.listener import Listener
     from stella.vad import load_vad
     from stella.wake import NameMatcher
@@ -212,7 +270,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
     print("[boot] loading voice detector...")
     vad = load_vad()
 
-    events: queue.Queue = queue.Queue()
+    events = events if events is not None else queue.Queue()   # the web page puts things here too
     listener = Listener(
         events, vad, detector,
         wake_threshold=float(wcfg.get("threshold", 0.5)),
@@ -222,6 +280,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
         device=cfg["audio"].get("input_device"),
     )
     listener.start()
+    st.mic = listener
     toolbox = getattr(st.brain, "tools", None)
     if toolbox is not None:  # timers etc. speak up between turns, never over a reply
         toolbox.set_announcer(lambda text: events.put(("announce", text)))
@@ -238,6 +297,8 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
     else:
         how = f"say \"{st.name}, ...\" or \"Hey {st.name}, ...\" in one breath"
     print(f"\n  Hands-free: {how}. Or just type and press Enter.\n")
+    st.bus.emit("mode", mode="hands-free", wake=mode,
+                hint=f"Say \"Hey {st.name}\"" if mode == "oww" else f"Say \"{st.name}\"")
 
     def chime(kind: str) -> None:
         if sounds:
@@ -245,16 +306,21 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
 
     def go_idle() -> None:
         listener.idle()
+        st.state("idle")
         status(f"(waiting for \"{st.name}\")")
 
-    def handle(text: str, t_heard: float) -> bool:
+    def listen(seconds: float) -> None:
+        listener.capture(timeout=seconds)
+        st.state("listening", seconds=seconds)
+
+    def handle(text: str, t_heard: float, via: str = "voice") -> bool:
         """Returns False when it's time to shut down."""
         listener.pause()
         if is_exit(text, st.name):
             st.shutdown_line()
             return False
-        st.respond(text, t_heard)
-        listener.capture(timeout=follow_up)   # conversation mode: keep listening for a follow-up
+        st.respond(text, t_heard, via=via)
+        listen(follow_up)   # conversation mode: keep listening for a follow-up
         status(f"(listening for a follow-up for {follow_up:g}s...)")
         return True
 
@@ -268,9 +334,18 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
 
             if kind == "eof":
                 return
-            if kind == "typed":
-                if payload and not handle(payload, time.perf_counter()):
+            if kind in ("typed", "web"):
+                if payload and kind == "web":
+                    print(f"You (web): {payload}")
+                if payload and not handle(payload, time.perf_counter(), via="typed"):
                     return
+                continue
+
+            if kind == "listen":   # the page's mic button: same as saying her name
+                listener.pause()
+                chime("wake")
+                listen(6.0)
+                status("listening...")
                 continue
 
             if kind == "announce":
@@ -282,10 +357,13 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
 
             if kind == "wake":
                 chime("wake")
+                st.state("listening", seconds=5.0)
+                st.bus.emit("wake", score=round(float(payload), 3))
                 status(f"(wake word {payload:.2f}) listening...")
                 continue
 
             if kind == "near":
+                st.bus.emit("near", score=round(float(payload), 3), threshold=listener.wake_threshold)
                 status(f"(almost woke: {payload:.2f}, threshold is {listener.wake_threshold:.2f})")
                 continue
 
@@ -295,6 +373,8 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
                 continue
 
             # "segment" (name mode: maybe for her) or "command" (definitely for her)
+            if kind == "command":
+                st.state("hearing")
             t_end = time.perf_counter()
             text = stt.transcribe(payload)
             t_heard = time.perf_counter()
@@ -309,7 +389,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
                 if rest == "":
                     chime("wake")
                     print(f"You: {text}")
-                    listener.capture(timeout=5.0)
+                    listen(5.0)
                     status("listening...")
                     continue
                 text = rest
@@ -323,7 +403,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
                 if rest == "":  # just "Stella?" during a follow-up: she's listening, not a question
                     chime("wake")
                     print(f"You: {text}")
-                    listener.capture(timeout=5.0)
+                    listen(5.0)
                     status("listening...")
                     continue
                 if rest:  # "Hey Stella, ..." again during a follow-up: drop the name
@@ -349,6 +429,7 @@ def main() -> int:
     parser.add_argument("--wake", choices=["auto", "oww", "name"], default=None, help="how she knows you're talking to her")
     parser.add_argument("--quiet", action="store_true", help="don't speak replies out loud")
     parser.add_argument("--config", default=None, help="path to a config file")
+    parser.add_argument("--no-web", action="store_true", help="don't start the web page")
     args = parser.parse_args()
 
     load_dotenv()
@@ -363,7 +444,12 @@ def main() -> int:
     print("[boot] loading voice...")
     speaker = Speaker(cfg["tts"], cfg["audio"])
 
-    toolbox = ToolBox(cfg.get("tools", {}))
+    knowledge = KnowledgeBase(cfg["knowledge"].get("sources"))
+    if knowledge:
+        knowledge.refresh()
+        st_ = knowledge.stats()
+        print(f"[boot] notes: {', '.join(st_['sources'])} ({st_['notes']} notes, read-only)")
+    toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge)
     if toolbox.tools:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
@@ -377,8 +463,39 @@ def main() -> int:
         print(f"[boot] brain warmup failed: {e}")
         print("[boot] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.")
 
-    st = Stella(cfg, brain, speaker)
-    toolbox.set_announcer(st.announce)  # text / push-to-talk: speak right away
+    # ---- web page: see her, type to her, tap to talk (http://127.0.0.1:8765)
+    inbox: queue.Queue = queue.Queue()
+    bus, web = None, None
+    wcfg = cfg.get("web", {}) or {}
+    if wcfg.get("enabled", True) and not args.no_web and not args.ptt:
+        from stella.tools.timers import active as active_timers
+        from stella.web import Bus, LevelMeter, WebServer
+
+        bus = Bus()
+
+        def hello() -> dict:
+            return {"name": name, "user": cfg["assistant"].get("user_name", ""),
+                    "mode": "text" if args.text else "hands-free",
+                    "notes": knowledge.stats() if knowledge else None,
+                    # Obsidian vault name, so the page can open a cited note in Obsidian (one vault only)
+                    "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
+                             if knowledge and len(knowledge.sources) == 1 else None,
+                    "tools": list(toolbox.tools), "timers": active_timers(),
+                    "model": cfg["llm"].get("model")}
+
+        web = WebServer(wcfg, bus, inbox, hello=hello, timers=active_timers)
+        try:
+            web.start()
+            print(f"[boot] web page: {web.url}")
+        except OSError as e:
+            print(f"[boot] web page couldn't start on port {web.port} ({e}). Change web.port in config.local.yaml.")
+            bus, web = None, None
+
+    st = Stella(cfg, brain, speaker, bus=bus)
+    toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
+    if bus is not None:
+        LevelMeter(bus, read_in=lambda: float(getattr(st.mic, "level", 0.0)),
+                   read_out=lambda: float(getattr(speaker, "level", 0.0))).start()
 
     stt = None
     if not args.text:
@@ -392,18 +509,27 @@ def main() -> int:
 
     print(f"\n  ==== {name} online ====")
     print("  Say or type 'goodbye' to shut down. Ctrl+C to force quit.")
+    if web is not None:
+        print(f"  Open {web.url} to see her and type to her.")
+        if wcfg.get("open_browser", True):
+            import webbrowser
+            threading.Timer(0.3, lambda: webbrowser.open(web.url)).start()
     speaker.say(f"{name} online.")
     speaker.wait()
 
     if args.text:
         print()
-        run_text(st)
+        run_text(st, inbox)
     elif hands_free:
-        run_hands_free(st, stt, args.wake)
+        run_hands_free(st, stt, args.wake, inbox)
     else:
         print()
         run_push_to_talk(st, stt)
 
+    st.state("offline")
+    if web is not None:
+        time.sleep(0.3)  # let the page hear "offline"
+        web.stop()
     print(f"  ==== {name} offline ====")
     return 0
 

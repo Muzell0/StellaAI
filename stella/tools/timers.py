@@ -88,6 +88,14 @@ def set_timer(ctx, hours: float = 0, minutes: float = 0, seconds: float = 0, lab
     return f"Timer set: {speak_duration(total)}" + (f" ({label})" if label else "") + f". It ends at {ends}."
 
 
+def active() -> list[dict]:
+    """Running timers, soonest first (used by the web page's countdowns)."""
+    with _lock:
+        items = [(i, t) for i, t in _timers.items()]
+    return sorted(({"id": i, "name": _name(t), "seconds": t.seconds, "ends_at": t.ends_at} for i, t in items),
+                  key=lambda d: d["ends_at"])
+
+
 @tool("list_timers", "List the timers that are currently running and how much time each has left.")
 def list_timers(ctx) -> str:
     with _lock:

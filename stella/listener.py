@@ -115,6 +115,7 @@ class Listener:
         self._flush = False
         self._stream = None
         self._carry = np.zeros(0, dtype=np.float32)
+        self.level = 0.0  # mic loudness right now (the web page's orb reacts to it)
 
     # ------------------------------------------------------------------ control (main thread)
 
@@ -160,6 +161,7 @@ class Listener:
     def _worker(self) -> None:
         while True:
             block = self._frames.get()
+            self.level = float(np.sqrt(np.mean(block * block))) if len(block) else 0.0
             if self._flush:
                 # Throw away audio that piled up while we were busy (including Stella's own voice).
                 self._flush = False

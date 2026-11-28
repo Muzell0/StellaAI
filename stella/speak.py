@@ -108,6 +108,11 @@ class Speaker:
         audio = sounds.wake_chime(sr) if kind == "wake" else sounds.sleep_chime(sr)
         self._out.play(audio)
 
+    @property
+    def level(self) -> float:
+        """How loud her voice is right now (0 when silent)."""
+        return float(getattr(self._out, "level", 0.0)) if self._out is not None else 0.0
+
     def wait(self) -> None:
         """Block until everything queued has been spoken."""
         self._text_q.join()

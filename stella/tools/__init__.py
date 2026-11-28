@@ -21,9 +21,9 @@ from __future__ import annotations
 import importlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
-TOOL_MODULES = ["timers", "apps", "system", "media"]
+TOOL_MODULES = ["timers", "apps", "system", "media", "notes"]
 
 
 @dataclass
@@ -58,17 +58,24 @@ class ToolContext:
     """What tools can use: settings, and a way to make Stella speak later (timers)."""
     config: dict = field(default_factory=dict)
     announce: Callable[[str], None] = lambda text: print(f"\n[{text}]")
+    knowledge: Optional[Any] = None   # KnowledgeBase for the notes tools (None = no notes connected)
 
 
 class ToolBox:
-    def __init__(self, tools_cfg: dict | None = None, announce: Callable[[str], None] | None = None) -> None:
+    def __init__(self, tools_cfg: dict | None = None, announce: Callable[[str], None] | None = None,
+                 knowledge: Any = None) -> None:
         tools_cfg = tools_cfg or {}
         self.enabled = bool(tools_cfg.get("enabled", True))
-        groups = tools_cfg.get("groups") or TOOL_MODULES
+        groups = set(tools_cfg.get("groups") or TOOL_MODULES)
+        # Notes tools appear only when notes are actually connected (and always when they are).
+        if knowledge:
+            groups.add("notes")
+        else:
+            groups.discard("notes")
         for mod in TOOL_MODULES:
             importlib.import_module(f"{__name__}.{mod}")
         self.tools = {n: t for n, t in _REGISTRY.items() if t.group in groups} if self.enabled else {}
-        self.ctx = ToolContext(config=tools_cfg)
+        self.ctx = ToolContext(config=tools_cfg, knowledge=knowledge)
         if announce is not None:
             self.ctx.announce = announce
 

@@ -61,6 +61,7 @@ class AudioOut:
         self._idle = threading.Event()
         self._idle.set()
         self._stream = None
+        self.level = 0.0  # loudness of what's playing right now (the web page's orb reacts to it)
 
     def start(self) -> None:
         import sounddevice as sd
@@ -121,6 +122,7 @@ class AudioOut:
                     self._cur = None
             if self._cur is None and not self._chunks:
                 self._idle.set()
+        self.level = float(np.sqrt(np.mean(out * out))) if frames else 0.0
         return out
 
     def _callback(self, outdata, frames, time_info, status) -> None:

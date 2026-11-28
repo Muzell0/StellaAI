@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stella</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='17' rx='15' ry='4' fill='%23ffb36b'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23020206' stroke='%23ffcf8a' stroke-width='1.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Sora:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: late-night, cinematic, a little cocky. Few words, lots of space.
+   IDEA: Stella is the black hole at the center of the Event Horizon. Her disk breathes with her state:
+   slow and dim while she waits, cool light while she listens, a fast swirl while she thinks, and a
+   pulse that follows her voice while she talks.
+   LAYOUT: full-bleed WebGL; glass HUD top-left; chat panel docked right (bottom sheet on phones); hint chips bottom. */
+:root{color-scheme:dark;--bg:#020206;--ink:#ece9ff;--mute:rgba(236,233,255,.62);--line:rgba(236,233,255,.12);--glass:rgba(10,10,22,.62);--hot:#ffb36b;--cool:#a9c8ff;--panel:min(440px,calc(100vw - 24px))}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.55 Sora,system-ui,sans-serif;overflow:hidden}
+body.nogl{background:radial-gradient(circle at 38% 46%,#000 0 60px,#ffb36b33 62px,#1a0f08 140px,#020206 60%)}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+button,textarea{font:inherit;color:inherit}
+.glass{background:var(--glass);backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);border:1px solid var(--line);border-radius:16px}
+.btn{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer;font-size:13px;transition:background .2s,opacity .2s}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.btn.hot{background:linear-gradient(135deg,#ff9a4a,#ffcf8a);color:#1a0d02;border-color:transparent;font-weight:600}
+.btn:disabled{opacity:.4;cursor:default}
+
+/* ---- HUD */
+#hud{position:fixed;left:18px;top:18px;width:min(330px,calc(100vw - 36px));padding:18px 18px 14px;z-index:5;max-height:calc(100vh - 110px);overflow-y:auto;scrollbar-width:thin}
+#hello{font:italic 400 clamp(28px,3.4vw,40px)/1.05 "Instrument Serif",Georgia,serif;margin:0 0 4px;text-wrap:balance}
+#date{color:var(--mute);font-size:13px;margin:0 0 14px}
+#status{display:flex;align-items:center;gap:9px;font-size:13px;margin:0 0 14px}
+#status i{width:9px;height:9px;border-radius:50%;background:var(--mute);box-shadow:0 0 10px currentColor;color:var(--mute);flex:none;transition:background .3s,color .3s}
+#status[data-s=listening] i,#status[data-s=hearing] i{background:var(--cool);color:var(--cool);animation:beat 1.1s ease-in-out infinite}
+#status[data-s=thinking] i{background:#ffcf8a;color:#ffcf8a;animation:beat .6s ease-in-out infinite}
+#status[data-s=speaking] i{background:var(--hot);color:var(--hot)}
+#status[data-s=idle] i,#status[data-s=ready] i{background:#8f87c9;color:#8f87c9}
+#status[data-s=offline] i{background:#5a5566;color:transparent}
+@keyframes beat{50%{transform:scale(1.45);opacity:.7}}
+.stats{display:flex;gap:18px;margin-bottom:12px}
+.stats b{display:block;font:600 22px/1 Sora,sans-serif}
+.stats span{color:var(--mute);font-size:13px}
+.sec{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.sec h4{margin:0 0 6px;font:600 12px Sora,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.timer{display:flex;align-items:baseline;gap:10px;padding:4px 0;font-size:14px}
+.timer b{font:600 18px/1 Sora,sans-serif;font-variant-numeric:tabular-nums;color:var(--hot);min-width:64px}
+.timer span{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:2px 0}
+.kv span{color:var(--mute)}
+.kv b{font-weight:400;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wakebar{height:4px;border-radius:4px;background:rgba(255,255,255,.08);margin:6px 0 2px;position:relative;overflow:hidden}
+#wakefill{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#8f87c9,var(--cool));transition:width .4s}
+#wakemark{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--hot)}
+
+/* ---- caption over the black hole */
+#caption{position:fixed;z-index:2;left:0;top:0;transform:translate(-50%,0);text-align:center;pointer-events:none;width:min(520px,80vw)}
+#caption h2{font:italic 400 clamp(26px,3vw,36px)/1.1 "Instrument Serif",Georgia,serif;margin:0;text-shadow:0 0 24px #000;transition:opacity .35s}
+#caption p{margin:6px 0 0;color:var(--mute);font-size:13px;text-shadow:0 0 12px #000}
+
+/* ---- chat panel */
+#chat{position:fixed;top:12px;right:12px;bottom:12px;width:var(--panel);z-index:6;display:flex;flex-direction:column;padding:0;overflow:hidden}
+#chathead{display:flex;align-items:center;gap:10px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+#chathead h1{font:italic 400 30px/1 "Instrument Serif",Georgia,serif;margin:0}
+#chathead small{margin-left:auto;color:var(--mute);font-size:12px}
+#log{flex:1;overflow-y:auto;padding:16px 18px 8px;scrollbar-width:thin;display:flex;flex-direction:column;gap:12px}
+.empty{margin:auto;text-align:center;color:var(--mute);max-width:280px}
+.empty h3{font:italic 400 26px/1.15 "Instrument Serif",Georgia,serif;color:var(--ink);margin:0 0 6px}
+.msg{max-width:88%;font-size:15px;line-height:1.55;overflow-wrap:anywhere;animation:rise .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.msg.you{align-self:flex-end;background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:16px 16px 4px 16px;padding:9px 13px}
+.msg.you.pending{opacity:.6}
+.msg.you small{display:block;color:var(--mute);font-size:11px;margin-top:2px;text-align:right}
+.msg.her{align-self:flex-start;padding:2px 2px 2px 14px;border-left:2px solid var(--hot)}
+.msg.her.say{border-left-color:var(--cool)}
+.msg.her.err{border-left-color:#ff7a7a;color:#ffd0d0}
+.msg.her .who{display:block;font:600 11px Sora,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:2px}
+.msg.her .txt strong{color:#fff}
+.dots{display:inline-flex;gap:4px;padding:6px 0}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--hot);animation:dot 1.1s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tool{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:999px;padding:4px 10px;text-decoration:none;max-width:100%}
+.tool span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool.note{color:var(--ink);border-color:rgba(255,179,107,.35);background:rgba(255,179,107,.08)}
+a.tool.note:hover{background:rgba(255,179,107,.16)}
+.tool.run::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid var(--hot);border-right-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#compose{display:flex;align-items:flex-end;gap:8px;padding:12px 14px 14px;border-top:1px solid var(--line)}
+#msg{flex:1;resize:none;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:20px;padding:10px 14px;min-height:42px;max-height:150px;line-height:1.4;outline:none;font-size:15px}
+#msg::placeholder{color:var(--mute)}
+#mic{width:42px;height:42px;min-height:42px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
+#mic svg{width:18px;height:18px}
+#mic.on{background:rgba(169,200,255,.18);border-color:var(--cool);box-shadow:0 0 18px rgba(169,200,255,.35)}
+#send{flex:none;min-height:42px}
+
+/* ---- hints and toast */
+#hints{position:fixed;left:calc((100vw - var(--panel) - 24px)/2);bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:8px;z-index:4;max-width:calc(100vw - var(--panel) - 48px);padding:8px 10px}
+#hints span{font-size:13px;color:var(--mute);white-space:nowrap}
+#hints kbd{font:600 12px Sora,sans-serif;color:var(--ink);background:rgba(255,255,255,.09);border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-right:5px}
+#toast{position:fixed;left:calc((100vw - var(--panel) - 24px)/2);top:18px;transform:translateX(-50%);z-index:8;padding:9px 16px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:min(420px,80vw);text-align:center}
+#toast.show{opacity:1}
+
+@media(max-width:860px){
+  :root{--panel:calc(100vw - 16px)}
+  #hud{left:8px;top:8px;padding:12px 14px 8px;max-height:30vh;width:auto;right:8px}
+  #hello{font-size:28px}
+  #hud .sec,#hud .stats{display:none}
+  #status{margin-bottom:4px}
+  #chat{top:auto;height:52vh;left:8px;right:8px;bottom:8px;width:auto}
+  #hints{display:none}
+  #toast{left:50%}
+}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<aside id="hud" class="glass">
+  <h1 id="hello">Good evening.</h1>
+  <p id="date"></p>
+  <p id="status" data-s="offline"><i></i><span id="statustxt">Connecting…</span></p>
+  <div class="stats">
+    <div><b id="sN">–</b><span>notes</span></div>
+    <div><b id="sT">–</b><span>tools</span></div>
+    <div><b id="sR">0</b><span>timers</span></div>
+  </div>
+  <div class="sec" id="timersec" hidden><h4>Timers</h4><div id="timers"></div></div>
+  <div class="sec" id="wakesec" hidden>
+    <h4>Wake word</h4>
+    <div id="wakebar"><div id="wakefill"></div><div id="wakemark"></div></div>
+    <div class="kv"><span id="wakelast">Say her name to test it</span><b id="wakeval"></b></div>
+  </div>
+  <div class="sec">
+    <h4>Connected</h4>
+    <div class="kv"><span>Brain</span><b id="kBrain">–</b></div>
+    <div class="kv"><span>Notes</span><b id="kNotes">none</b></div>
+    <div class="kv"><span>Mode</span><b id="kMode">–</b></div>
+  </div>
+</aside>
+
+<div id="caption"><h2 id="capt"></h2><p id="capsub"></p></div>
+
+<section id="chat" class="glass" aria-label="Conversation">
+  <header id="chathead"><h1 id="herName">Stella</h1><small id="conn">offline</small></header>
+  <div id="log" aria-live="polite">
+    <div class="empty" id="empty"><h3>Nothing said yet.</h3>Talk to her out loud, or type below. Everything she hears and says shows up here.</div>
+  </div>
+  <form id="compose" autocomplete="off">
+    <button type="button" class="btn" id="mic" title="Talk (Ctrl+Space)" aria-label="Talk to Stella">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <textarea id="msg" rows="1" placeholder="Type to Stella…" aria-label="Message"></textarea>
+    <button class="btn hot" id="send" type="submit">Send</button>
+  </form>
+</section>
+
+<div id="hints" class="glass">
+  <span><kbd>Enter</kbd>send</span>
+  <span><kbd>Shift Enter</kbd>new line</span>
+  <span><kbd>Ctrl Space</kbd>talk</span>
+  <span><kbd>/</kbd>type</span>
+</div>
+<div id="toast" class="glass" role="status"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ------------------------------------------------------------------ state
+const S = {name: "Stella", user: "", mode: "", state: "offline", hint: "", vault: null,
+           timers: [], current: null, pending: [], wakeThreshold: 0.5, level: 0};
+
+const CAPTIONS = {
+  offline:   ["Offline.", "Start her with  python main.py"],
+  booting:   ["Waking up…", ""],
+  idle:      [null, "or type, or tap the mic"],
+  ready:     ["Type to me.", "the mic is off in --text mode"],
+  listening: ["I'm listening.", ""],
+  hearing:   ["Mm-hm…", ""],
+  thinking:  ["Thinking…", ""],
+  speaking:  ["", ""],
+};
+const STATUS = {offline: "Offline", booting: "Booting", idle: "Waiting for her name", ready: "Ready",
+                listening: "Listening", hearing: "Hearing you", thinking: "Thinking", speaking: "Talking"};
+
+function setState(s, extra) {
+  S.state = s;
+  const st = $("status");
+  st.dataset.s = s;
+  $("statustxt").textContent = s === "idle" && S.hint ? `${STATUS.idle}: ${S.hint}` : (STATUS[s] || s);
+  let [h, sub] = CAPTIONS[s] || ["", ""];
+  if (s === "idle") h = S.hint ? S.hint + "." : `Say "${S.name}".`;
+  if (s === "listening" && extra && extra.seconds > 5.5) sub = "go ahead, I'm still here";
+  $("capt").textContent = h || "";
+  $("capsub").textContent = sub || "";
+  $("mic").classList.toggle("on", s === "listening" || s === "hearing");
+  $("conn").textContent = s === "offline" ? "offline" : "online · local";
+  orb.target(s);
+}
+
+// ------------------------------------------------------------------ greeting
+function greet() {
+  const h = new Date().getHours();
+  const part = h < 5 ? "Up late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : h < 22 ? "Good evening" : "Up late";
+  $("hello").textContent = S.user ? `${part}, ${S.user}.` : `${part}.`;
+  $("date").textContent = new Date().toLocaleDateString(undefined, {weekday: "long", month: "long", day: "numeric"});
+}
+greet(); setInterval(greet, 60000);
+
+// ------------------------------------------------------------------ chat log
+const log = $("log");
+function atBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
+function scrollDown(force) { if (force || atBottom()) log.scrollTop = log.scrollHeight; }
+function esc(s) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmt(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>"); }
+function clearEmpty() { const e = $("empty"); if (e) e.remove(); }
+
+function addYou(text, via, pending) {
+  clearEmpty();
+  const d = document.createElement("div");
+  d.className = "msg you" + (pending ? " pending" : "");
+  d.innerHTML = fmt(text) + (via === "voice" ? "<small>said</small>" : pending ? "<small>sending…</small>" : "");
+  log.appendChild(d); scrollDown(true);
+  return d;
+}
+function addHer(kind) {
+  clearEmpty();
+  const d = document.createElement("div");
+  d.className = "msg her" + (kind ? " " + kind : "");
+  d.innerHTML = `<span class="who">${esc(S.name)}</span><div class="txt"></div><div class="tools"></div>`;
+  log.appendChild(d); scrollDown(true);
+  return d;
+}
+function thinkingBubble() {
+  const d = addHer();
+  d.querySelector(".txt").innerHTML = '<span class="dots"><i></i><i></i><i></i></span>';
+  d._raw = ""; d._fresh = true;
+  return d;
+}
+
+const TOOL_LABEL = {
+  search_notes: a => `Searched notes: ${a.query || ""}`, read_note: a => `Read: ${a.title || ""}`,
+  set_timer: () => "Set a timer", list_timers: () => "Checked timers", cancel_timer: () => "Cancelled a timer",
+  get_time: () => "Checked the clock", open_app: a => `Opened ${a.name || a.app || "an app"}`,
+  open_website: a => `Opened ${a.url || "a site"}`, web_search: a => `Searched the web: ${a.query || ""}`,
+  pc_stats: () => "Checked PC stats", media_control: a => `Media: ${a.action || ""}`,
+};
+function noteLink(path) {
+  const a = document.createElement(S.vault ? "a" : "span");
+  a.className = "tool note";
+  a.innerHTML = `<span>${esc(path.split("/").pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, ""))}</span>`;
+  a.title = path + (S.vault ? " (open in Obsidian)" : "");
+  if (S.vault) a.href = `obsidian://open?vault=${encodeURIComponent(S.vault)}&file=${encodeURIComponent(path)}`;
+  return a;
+}
+function renderTools(bubble, tools) {
+  const box = bubble.querySelector(".tools");
+  box.innerHTML = "";
+  const notes = new Set();
+  for (const t of tools || []) {
+    const chip = document.createElement("span");
+    chip.className = "tool" + (t.running ? " run" : "");
+    chip.innerHTML = `<span>${esc((TOOL_LABEL[t.name] || (() => t.name))(t.args || {}))}</span>`;
+    chip.title = (t.result || "").slice(0, 400);
+    box.appendChild(chip);
+    if (t.name === "search_notes" || t.name === "read_note")
+      for (const m of (t.result || "").matchAll(/Note "([^"]+)"/g)) notes.add(m[1]);
+  }
+  // The notes she looked at, most relevant first (capped so it stays tidy).
+  [...notes].slice(0, 4).forEach(n => box.appendChild(noteLink(n)));
+}
+
+// ------------------------------------------------------------------ timers
+function renderTimers() {
+  const now = Date.now() / 1000;
+  S.timers = S.timers.filter(t => t.ends_at > now - 1);
+  $("sR").textContent = S.timers.length;
+  $("timersec").hidden = !S.timers.length;
+  $("timers").innerHTML = S.timers.map(t => {
+    const left = Math.max(0, Math.round(t.ends_at - now));
+    const h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), s = left % 60;
+    const clock = h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+    return `<div class="timer"><b>${clock}</b><span>${esc(t.name)}</span></div>`;
+  }).join("");
+}
+setInterval(renderTimers, 1000);
+async function refreshTimers() {
+  try { S.timers = await (await fetch("/api/timers", {cache: "no-store"})).json(); renderTimers(); } catch (e) {}
+}
+
+// ------------------------------------------------------------------ wake word meter
+function wake(score, kind) {
+  $("wakesec").hidden = false;
+  $("wakefill").style.width = Math.min(100, score * 100) + "%";
+  $("wakemark").style.left = (S.wakeThreshold * 100) + "%";
+  $("wakelast").textContent = kind === "wake" ? "Heard you" : "Almost woke";
+  $("wakeval").textContent = score.toFixed(2) + (kind === "near" ? ` / ${S.wakeThreshold.toFixed(2)}` : "");
+  if (kind === "near") toast(`Almost heard you (${score.toFixed(2)}). Try a bit louder or closer.`);
+}
+
+// ------------------------------------------------------------------ toast
+let toastT;
+function toast(text, ms = 2600) {
+  const t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), ms);
+}
+
+// ------------------------------------------------------------------ live events
+function onEvent(e) {
+  switch (e.type) {
+    case "hello": {
+      Object.assign(S, {name: e.name || "Stella", user: e.user || "", mode: e.mode, vault: e.vault || null,
+                        timers: e.timers || [], hint: e.hint || S.hint});
+      document.title = S.name; $("herName").textContent = S.name; greet();
+      $("sN").textContent = e.notes ? e.notes.notes : "0";
+      $("sT").textContent = (e.tools || []).length;
+      $("kBrain").textContent = e.model || "–";
+      $("kNotes").textContent = e.notes ? `${e.notes.sources.join(", ")} (read-only)` : "none";
+      $("kMode").textContent = e.mode || "–";
+      $("msg").placeholder = `Type to ${S.name}…`;
+      $("mic").disabled = e.mode === "text";
+      log.innerHTML = ""; S.current = null;
+      if (!(e.history || []).length) log.innerHTML = '<div class="empty" id="empty"><h3>Nothing said yet.</h3>Talk to her out loud, or type below. Everything she hears and says shows up here.</div>';
+      for (const h of e.history || []) replay(h);
+      if (e.partial) { S.current = thinkingBubble(); onEvent({type: "token", text: e.partial}); }
+      renderTimers(); scrollDown(true);
+      setState(e.state || "idle");
+      break;
+    }
+    case "mode": S.hint = e.hint || ""; if (S.state === "idle") setState("idle"); break;
+    case "state":
+      setState(e.state, e);
+      if (e.state === "thinking" && !S.current) S.current = thinkingBubble();
+      break;
+    case "user": {
+      const i = S.pending.findIndex(p => p.text === e.text);
+      if (i >= 0) { const p = S.pending.splice(i, 1)[0]; p.el.classList.remove("pending"); p.el.querySelector("small")?.remove(); }
+      else addYou(e.text, e.via);
+      S.current = null;
+      break;
+    }
+    case "token": {
+      const b = S.current || (S.current = thinkingBubble());
+      if (b._fresh) { b._fresh = false; b.querySelector(".txt").innerHTML = ""; }
+      b._raw += e.text; b.querySelector(".txt").innerHTML = fmt(b._raw); scrollDown();
+      break;
+    }
+    case "tool": {
+      const b = S.current || (S.current = thinkingBubble());
+      b._tools = b._tools || [];
+      if (e.phase === "start") b._tools.push({name: e.name, args: e.args, running: true});
+      else { const t = b._tools.find(t => t.running && t.name === e.name); if (t) Object.assign(t, {running: false, result: e.result}); }
+      renderTools(b, b._tools); scrollDown();
+      if (e.phase === "done" && /timer/.test(e.name)) refreshTimers();
+      break;
+    }
+    case "reply": {
+      const b = S.current || addHer();
+      b._fresh = false;
+      b.querySelector(".txt").innerHTML = fmt(e.text || b._raw || "");
+      renderTools(b, e.tools && e.tools.length ? e.tools : b._tools);
+      S.current = null; scrollDown();
+      break;
+    }
+    case "announce": {
+      const b = addHer("say"); b.querySelector(".txt").innerHTML = fmt(e.text); refreshTimers();
+      break;
+    }
+    case "error": {
+      const b = S.current || addHer("err"); b.classList.add("err"); b._fresh = false;
+      b.querySelector(".txt").textContent = e.text; S.current = null;
+      break;
+    }
+    case "level": orb.level(e.mic || 0, e.voice || 0); break;
+    case "wake": wake(e.score, "wake"); break;
+    case "near": S.wakeThreshold = e.threshold || S.wakeThreshold; wake(e.score, "near"); break;
+  }
+}
+function replay(h) {
+  if (h.type === "user") addYou(h.text, h.via);
+  else if (h.type === "reply") { const b = addHer(); b.querySelector(".txt").innerHTML = fmt(h.text || ""); renderTools(b, h.tools); }
+  else if (h.type === "announce") addHer("say").querySelector(".txt").innerHTML = fmt(h.text);
+  else if (h.type === "error") { const b = addHer("err"); b.querySelector(".txt").textContent = h.text; }
+}
+
+let es;
+function connect() {
+  es = new EventSource("/events");
+  es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch (err) { console.error(err); } };
+  es.onerror = () => { if (S.state !== "offline") setState("offline"); };
+}
+connect();
+
+// ------------------------------------------------------------------ sending
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Stella": "1"}, body: JSON.stringify(body || {})});
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+const msg = $("msg");
+function grow() { msg.style.height = "auto"; msg.style.height = Math.min(150, msg.scrollHeight) + "px"; }
+msg.addEventListener("input", grow);
+msg.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("compose").requestSubmit(); }
+  if (e.key === "Escape") msg.blur();
+});
+$("compose").addEventListener("submit", async e => {
+  e.preventDefault();
+  const text = msg.value.trim();
+  if (!text) return;
+  if (S.state === "offline") return toast(`${S.name} is offline. Start her with python main.py`);
+  msg.value = ""; grow();
+  const el = addYou(text, "typed", true);
+  const p = {text, el}; S.pending.push(p);
+  try { await post("/api/send", {text}); }
+  catch (err) { el.querySelector("small").textContent = "didn't send"; S.pending = S.pending.filter(x => x !== p); }
+});
+async function talk() {
+  if (S.mode === "text") return toast("The mic is off in --text mode.");
+  if (S.state === "offline") return toast(`${S.name} is offline.`);
+  try { await post("/api/listen"); } catch (e) { toast("Couldn't reach her."); }
+}
+$("mic").addEventListener("click", talk);
+addEventListener("keydown", e => {
+  if (e.code === "Space" && e.ctrlKey) { e.preventDefault(); talk(); }
+  else if (e.key === "/" && document.activeElement !== msg) { e.preventDefault(); msg.focus(); }
+});
+
+// ------------------------------------------------------------------ the black hole
+const orb = (() => {
+  const cv = $("gl");
+  const gl = cv.getContext("webgl", {antialias: false, premultipliedAlpha: false});
+  const presets = {   // spin, brightness, cool (listening glow), heat (disk temperature), pulse source
+    offline:   [0.04, 0.32, 0.0, 0.0],
+    booting:   [0.20, 0.60, 0.0, 0.2],
+    idle:      [0.22, 0.78, 0.0, 0.0],
+    ready:     [0.22, 0.85, 0.0, 0.1],
+    listening: [0.34, 1.00, 1.0, 0.2],
+    hearing:   [0.70, 1.00, 0.7, 0.5],
+    thinking:  [1.45, 1.05, 0.0, 0.9],
+    speaking:  [0.55, 1.05, 0.0, 0.6],
+  };
+  let goal = presets.offline.slice(), cur = presets.offline.slice(), mic = 0, voice = 0, lvl = 0;
+  const api = {target(s) { goal = (presets[s] || presets.idle).slice(); }, level(m, v) { mic = m; voice = v; }};
+  if (!gl) { document.body.classList.add("nogl"); return api; }
+
+  const vs = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
+  const fs = `precision highp float;
+uniform vec2 uRes,uC;uniform float uR,uT,uE,uSpin,uDim,uCool,uHeat;
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*nz(p);p=p*2.03+7.1;a*=.5;}return v;}
+vec3 heat(float x){return mix(mix(vec3(.30,.05,.02),vec3(1.,.52,.18),smoothstep(0.,.55,x)),vec3(1.,.94,.84),smoothstep(.55,1.,x));}
+vec3 stars(vec2 uv){vec3 c=vec3(0.);
+  for(int l=0;l<3;l++){float s=l==0?9.:l==1?21.:47.;vec2 g=uv*s,id=floor(g),f=fract(g)-.5;float r=h21(id+float(l)*13.);
+    if(r>.93){vec2 o=vec2(h21(id+3.1),h21(id+8.7))-.5;float d=length(f-o*.7);float tw=.65+.35*sin(uT*(.7+r*2.)+r*50.);
+      vec3 tint=mix(vec3(.75,.8,1.),vec3(1.,.85,.7),h21(id+1.7));c+=tint*smoothstep(.09,0.,d)*tw*(l==0?1.2:l==1?.7:.45);}}
+  return c;}
+float diskTex(vec2 e,float rr,float k){
+  float m=smoothstep(1.55,1.95,rr)*smoothstep(5.2,2.4,rr);
+  float a=atan(e.y,e.x)-uT*uSpin*(2.4/rr)*k;
+  float n=fbm(vec2(cos(a),sin(a))*2.6+vec2(rr*1.7,0.));
+  float lanes=.55+.45*sin(rr*9.-n*5.);
+  return m*(.35+.65*n)*(.7+.3*lanes);}
+void main(){
+  vec2 p=(gl_FragCoord.xy-uC)/uR;float r=length(p);
+  vec2 bg=p*(1.+1.9/(r*r+.04))*.11;                 // background bends around the hole
+  vec3 col=stars(bg+vec2(uT*.0015,0.))+vec3(.05,.025,.09)*fbm(bg*1.3+uT*.004)*1.4+vec3(.02,.03,.06)*fbm(bg*3.-uT*.003);
+  col*=smoothstep(1.,2.2,r);
+  // the far side of the disk, bent up over the top (and under the bottom) of the hole
+  float ang=atan(p.y,p.x);
+  float band=smoothstep(1.02,1.22,r)*smoothstep(2.6,1.35,r);
+  float hn=fbm(vec2(cos(ang-uT*uSpin*.8),sin(ang-uT*uSpin*.8))*2.4+r*2.5);
+  float top=.45+.55*smoothstep(-.6,.8,p.y/max(r,.001));
+  vec3 halo=heat(clamp(.95-(r-1.15)*.55+.1*uHeat,0.,1.))*band*top*(.45+.75*hn)*(1.+.45*(-p.x/max(r,.001)));
+  // photon ring
+  float pr=exp(-pow((r-1.07)*24.,2.));
+  vec3 ringc=mix(vec3(1.,.83,.62),vec3(.68,.8,1.),uCool);
+  vec3 c=col+halo*1.05+ringc*pr*(1.0+2.2*uE);
+  float hole=smoothstep(1.0,.965,r);
+  c*=1.-hole;
+  // the near side of the disk, crossing in front of the hole
+  float incl=.21;vec2 e=vec2(p.x,p.y/incl);float re=length(e);
+  float d=diskTex(e,re,1.);
+  float dop=1.+.6*(-p.x/max(re,.001));
+  vec3 dc=heat(clamp(1.9/re+.15*uHeat-.1,0.,1.))*d*dop;
+  float front=p.y<0.?1.:1.-hole;
+  c+=dc*front*(1.+.9*uE);
+  // listening glow: a cool breath of light around the horizon
+  c+=vec3(.55,.72,1.)*uCool*(.10+.35*uE)*exp(-pow((r-1.3)*2.2,2.));
+  c+=vec3(1.,.5,.18)*.045*exp(-r*.55)*(1.+uE);
+  c=1.-exp(-c*1.35);
+  vec2 sc=gl_FragCoord.xy/uRes-.5;c*=1.-.5*dot(sc,sc);
+  gl_FragColor=vec4(c*uDim,1.);}`;
+  function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+  let prog;
+  try {
+    prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog); gl.useProgram(prog);
+  } catch (err) { console.error(err); document.body.classList.add("nogl"); return api; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; for (const n of ["uRes","uC","uR","uT","uE","uSpin","uDim","uCool","uHeat"]) U[n] = gl.getUniformLocation(prog, n);
+
+  let W = 0, H = 0, dpr = 1, cx = 0, cy = 0;
+  function size() {
+    dpr = Math.min(devicePixelRatio || 1, 1.5);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    gl.viewport(0, 0, cv.width, cv.height);
+    const narrow = W <= 860;
+    const chat = narrow ? 0 : Math.min(440, W - 24) + 24;
+    cx = narrow ? W / 2 : (W - chat) / 2;
+    cy = narrow ? H * 0.30 : H * 0.46;
+    const cap = $("caption");
+    const R = Math.min(narrow ? W : W - chat, H) * (narrow ? 0.06 : 0.075);
+    cap.style.left = cx + "px"; cap.style.top = (cy + R * 2.6) + "px";
+    api.R = R;
+  }
+  addEventListener("resize", size); size();
+
+  let t = 0, last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    for (let i = 0; i < 4; i++) cur[i] += (goal[i] - cur[i]) * Math.min(1, dt * 2.2);
+    const src = S.state === "speaking" ? voice : (S.state === "listening" || S.state === "hearing") ? mic : 0;
+    lvl += (src - lvl) * Math.min(1, dt * (src > lvl ? 18 : 5));
+    mic *= 0.96; voice *= 0.96;               // fade out if level events stop arriving
+    t += dt * (reduce ? 0.15 : 1) * (0.4 + cur[0]);
+    gl.uniform2f(U.uRes, cv.width, cv.height);
+    gl.uniform2f(U.uC, cx * dpr, (H - cy) * dpr);
+    gl.uniform1f(U.uR, api.R * dpr);
+    gl.uniform1f(U.uT, t);
+    gl.uniform1f(U.uE, Math.min(1, lvl));
+    gl.uniform1f(U.uSpin, 0.9);
+    gl.uniform1f(U.uDim, cur[1]);
+    gl.uniform1f(U.uCool, cur[2]);
+    gl.uniform1f(U.uHeat, cur[3]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return api;
+})();
+setState("offline");
+</script>
+</body>
+</html>

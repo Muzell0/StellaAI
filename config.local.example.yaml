@@ -1,0 +1,19 @@
+# Your personal settings. Copy this file to config.local.yaml and edit it.
+# config.local.yaml is gitignored: it stays on your computer and never gets pushed.
+# Anything here overrides the same setting in config.yaml, so only add the lines you want to change.
+
+assistant:
+  user_name: Your Name
+
+knowledge:
+  sources:                        # folders of notes Stella can search (read-only). Add as many as you like.
+    - name: My Vault
+      path: C:\Users\you\Documents\Obsidian\My Vault
+    # - name: School Notes
+    #   path: D:\School\notes
+
+# audio:
+#   input_device: 1               # mic number from: python scripts/check_setup.py
+
+# llm:
+#   model: qwen3:14b              # a bigger brain, if your GPU has the room
