@@ -29,9 +29,25 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+class ConfigError(Exception):
+    """A config file that can't be read, explained in plain words."""
+
+
 def _read(path: Path) -> dict:
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None) or getattr(e, "context_mark", None)
+        where = f" on line {mark.line + 1}" if mark is not None else ""
+        raise ConfigError(
+            f"{path.name} has a formatting problem{where}.\n"
+            "  YAML is picky about spaces: settings under a section (like tts:) need the same number of\n"
+            "  spaces in front, use spaces not tabs, and every name needs a colon after it.\n"
+            f"  ({str(e).splitlines()[0]})") from None
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path.name} should be a list of settings like 'tts:' and 'llm:', but it isn't.")
+    return data
 
 
 def load_config(path: str | Path | None = None, local: str | Path | None = None) -> dict[str, Any]:

@@ -149,3 +149,13 @@ def test_chatterbox_restarts_a_dead_voice_server():
     finally:
         v.close()
         v.proc.wait(timeout=10)
+
+
+def test_fallback_skips_voices_that_are_not_installed(monkeypatch):
+    def broken(cfg):
+        raise ImportError("No module named 'x'")
+    monkeypatch.setattr(voices, "KokoroVoice", broken)
+    monkeypatch.setattr(voices, "Pyttsx3Voice", broken)
+    msgs = []
+    assert voices.make_voice({"engine": "kokoro"}, say=msgs.append) is None
+    assert msgs[-1] == "[voice] no voice could start; text only"

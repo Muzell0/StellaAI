@@ -104,6 +104,8 @@ class Pyttsx3Voice:
     sample_rate = 24000
 
     def __init__(self, cfg: dict) -> None:
+        import pyttsx3  # noqa: F401  (fail here, at boot, if it isn't installed)
+
         self.rate = int(cfg.get("rate", 185))
         self._engine = None  # created inside the worker thread (pyttsx3 is thread-picky)
 

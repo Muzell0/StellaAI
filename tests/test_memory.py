@@ -108,3 +108,9 @@ def test_yes_no_detection():
     assert not is_yes("no") and not is_yes("nah don't") and not is_yes("what's the weather")
     assert asked_to_save("save that to my vault") and asked_to_save("remember this")
     assert not asked_to_save("what time is it") and not asked_to_save("don't save that")
+
+
+def test_writer_never_creates_a_missing_vault(tmp_path):
+    with pytest.raises(ValueError, match="doesn't exist"):
+        VaultWriter(tmp_path / "not" / "a" / "vault")
+    assert not (tmp_path / "not").exists()

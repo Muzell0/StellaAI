@@ -1,15 +1,15 @@
 # Stella
 
-A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and she answers out loud. No cloud, no subscriptions, nothing leaves your machine.
+A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and she answers out loud. No cloud, no subscriptions, nothing leaves your machine (unless you choose a cloud voice).
 
 ```
- "Hey Stella" ──► Whisper (speech-to-text) ──► Local LLM (the brain) ──► Kokoro (voice) ──► Stella speaks
+ "Hey Stella" ──► Whisper (speech-to-text) ──► Local LLM (the brain) ──► Kokoro / Chatterbox (voice) ──► Stella speaks
                                                │
                               streams sentence by sentence, so Stella
                               starts talking before she's done thinking
 ```
 
-> **Status: Phase 3 started.** She has tools now: timers, opening apps and sites, PC stats, and media controls. Phase 2 (hands-free with a wake word, follow-ups, chimes) is in. Phase 1 (the talking loop) is done: ~1.3s from your last word to her voice, fully offline. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: tools, memory, HUD.
+> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, uses tools (timers, apps, sites, PC stats, media), remembers your conversations, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs). Next up: interrupting her mid-sentence (barge-in). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it's built
 
@@ -19,8 +19,10 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 | Ears | Hears speech (not your keyboard or fan), knows when you stopped | [Silero VAD](https://github.com/snakers4/silero-vad) |
 | Speech-to-text | Turns audio into text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the GPU |
 | Brain | Decides what to say | Any OpenAI-compatible local server: [Ollama](https://ollama.com), KoboldCpp, LM Studio |
-| Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) (82M params, sounds great, runs fast) |
+| Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) by default (fast, clean); [Chatterbox](https://github.com/resemble-ai/chatterbox) for a more human voice that can laugh and sigh; ElevenLabs or any OpenAI-style voice server. See [docs/VOICES.md](docs/VOICES.md) |
 | Hands | Does things: timers, apps, sites, PC stats, media | Ollama tool calling + small Python tools in `stella/tools/` |
+| Memory | Remembers your chats, searches your notes, saves new ones | A private conversation log, plus any Obsidian vault or `.md` folders you connect |
+| Her page | See and type to her, timers, her eyes | A local web page (`http://127.0.0.1:8765`), no extra installs |
 
 The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
 
@@ -216,9 +218,10 @@ Stella's personality is in [`prompts/stella_system.md`](prompts/stella_system.md
 | Whisper `small.en` (float16) | ~1 GB |
 | `qwen3:8b` (Q4) | ~5.5-6 GB |
 | Kokoro | ~0.5 GB (or runs on CPU) |
-| **Total** | **~7-8 GB**, plenty of headroom |
+| **Total with Kokoro** | **~7-8 GB**, plenty of headroom |
+| Chatterbox instead of Kokoro | ~3 GB, so **~11 GB**: too tight with Windows and other apps |
 
-On an 8GB card, use `stt.model: base.en` or run Whisper on CPU (`stt.device: cpu`).
+With Chatterbox on 12 GB, run Whisper on the CPU and shrink Ollama's memory (the recipe is in [docs/VOICES.md](docs/VOICES.md)). At boot, Stella shows how much GPU memory other programs are using and names GPU-hungry apps (KoboldCpp, LM Studio, Medal, Wallpaper Engine...). On an 8GB card, use Kokoro, `stt.model: base.en`, or Whisper on CPU (`stt.device: cpu`).
 
 ## Troubleshooting
 
@@ -243,8 +246,17 @@ Set `audio.energy_threshold` higher (try `0.02`), or lower your mic gain. (Hands
 **"couldn't reach the LLM"**
 Ollama isn't running, or the model name is wrong. Open the Ollama app, or run `ollama list` to see what you have.
 
-**Kokoro pronounces weird words wrong**
-Install [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases) (the `.msi`). Kokoro uses it as a fallback for words it doesn't know.
+**She says a word wrong (your name, a brand)**
+Add it to `tts.pronounce` (see Pronunciation above). For Kokoro, also install [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases) (the `.msi`); it's Kokoro's fallback for words it doesn't know.
+
+**Everything got really slow (a few words a second, long silences before she talks)**
+The GPU is out of memory, so Windows is spilling into system RAM. Look at the `[boot] GPU memory` line and close what it names (KoboldCpp especially). With Chatterbox on a 12 GB card, follow the recipe in [docs/VOICES.md](docs/VOICES.md).
+
+**"config.local.yaml has a formatting problem on line N"**
+YAML wants consistent spaces: everything under a section (like `tts:`) indented by the same amount, spaces not tabs, and a colon after every name. Only one `tts:` (or `llm:`, etc.) section per file.
+
+**She keeps saying the same line, or keeps bringing up one topic**
+She tracks that herself and nudges off it, and lines she already said aren't spoken again. If a phrase still sticks, check `prompts/stella_examples.md` and your `about_me.md` for it.
 
 **Replies are slow to start**
 Check the timing line after each reply. If `first word` is big, the LLM is the bottleneck (try a smaller model, or make sure `disable_thinking: true` for Qwen3). If `stt` is big, Whisper's on CPU or the model's too large.
@@ -269,17 +281,26 @@ StellaAI/
 │   ├── sounds.py           chimes
 │   ├── stt.py              Whisper speech-to-text
 │   ├── brain.py            talks to the local LLM
-│   ├── speak.py            Kokoro TTS + playback pipeline
-│   ├── text.py             sentence chunking, think-tag filter, markdown cleanup
+│   ├── speak.py            voice pipeline: chunks in, gapless audio out
+│   ├── voices.py           the voice engines: Kokoro, Chatterbox, ElevenLabs, OpenAI-style
+│   ├── text.py             sentence chunking, think-tag filter, cleanup, numbers out loud
+│   ├── style.py            keeping her human: no assistant-speak, no repeats, greetings
+│   ├── gpucheck.py         boot warning when other apps hog GPU memory
 │   ├── config.py           loads config.yaml + config.local.yaml
 │   ├── knowledge.py        indexes your notes for search
 │   ├── memory.py           conversation log + saving new notes to her vault folder
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
-│   └── tools/              things Stella can DO: timers, apps, system, media, notes
-├── scripts/check_setup.py  diagnose your install
+│   └── tools/              things Stella can DO: timers, apps, system, media, notes, memory
+├── voices/                 voice clips for Chatterbox to clone (WAVs gitignored)
+├── scripts/
+│   ├── check_setup.py      diagnose your install
+│   ├── voice_test.py       voice bake-off: same lines, every engine, timed
+│   ├── voice_audition.py   audition cloned voices for Chatterbox
+│   ├── voice_server.py     Chatterbox's voice server (runs in .venv-voice; Stella starts it)
+│   └── transcribe_videos.py  turn a folder/zip of videos into one transcript
 ├── tests/                  run with: python -m pytest
-└── docs/                   ROADMAP.md, WAKE_WORD.md
+└── docs/                   ROADMAP.md, VOICES.md, WAKE_WORD.md
 ```
 
 ## Rules for this repo

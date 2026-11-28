@@ -108,6 +108,8 @@ class VaultWriter:
 
     def __init__(self, vault_root: Path, folder: str = "Stella", hub: str = "Stella") -> None:
         self.root = Path(vault_root).resolve()
+        if not self.root.is_dir():   # never invent a vault somewhere: the folder has to exist already
+            raise ValueError(f"the vault folder doesn't exist: {self.root}")
         name = _BAD_CHARS.sub(" ", folder or "").strip(" .") or "Stella"
         self.dir = (self.root / name).resolve()
         if self.root not in self.dir.parents:
@@ -118,7 +120,7 @@ class VaultWriter:
     def save(self, title: str, content: str, tags: list[str] | None = None, when: float | None = None) -> Path:
         dt = datetime.fromtimestamp(time.time() if when is None else when)
         day = dt.strftime("%Y-%m-%d")
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.dir.mkdir(exist_ok=True)   # just her folder, inside a vault that already exists
         base = f"{day} {safe_title(title)}"
         path, n = self.dir / f"{base}.md", 2
         while path.exists():                       # never overwrite

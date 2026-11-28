@@ -20,13 +20,14 @@ import re
 import sys
 import threading
 import time
+from pathlib import Path
 
 import stella.quiet  # noqa: F401  (must come first: silences harmless library warnings)
 
 from dotenv import load_dotenv
 
 from stella.brain import Brain, format_stats
-from stella.config import ROOT, load_config
+from stella.config import ROOT, ConfigError, load_config
 from stella.knowledge import KnowledgeBase
 from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
@@ -511,7 +512,11 @@ def main() -> int:
     args = parser.parse_args()
 
     load_dotenv()
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as e:
+        print(f"\n[config] {e}\n")
+        return 1
     cfg.setdefault("wake", {})
     if args.quiet:
         cfg["tts"]["engine"] = "none"
@@ -527,6 +532,10 @@ def main() -> int:
         print(f"[boot] voice: fell back to {speaker.engine_name}")
 
     knowledge = KnowledgeBase(cfg["knowledge"].get("sources"))
+    for src in cfg["knowledge"].get("sources") or []:
+        if isinstance(src, dict) and src.get("path") and not Path(str(src["path"])).is_dir():
+            print(f"[boot] notes: can't find the folder for '{src.get('name', 'notes')}': {src['path']}"
+                  "\n[boot]   Check knowledge.sources in config.local.yaml (copy the path from File Explorer).")
     mcfg = cfg.get("memory", {}) or {}
     log = None
     if mcfg.get("conversations", True):

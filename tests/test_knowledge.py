@@ -102,3 +102,13 @@ def test_config_local_overrides(tmp_path):
     assert cfg["llm"] == {"model": "qwen3:14b", "temperature": 0.7}      # merged, not replaced
     assert cfg["knowledge"]["sources"] == [{"name": "Mine", "path": "C:/Vault"}]
     assert cfg["web"] == {} and cfg["debug"] == {}                       # every section exists
+
+
+def test_friendly_error_for_a_broken_config(tmp_path):
+    from stella.config import ConfigError
+    (tmp_path / "config.yaml").write_text("llm:\n  model: x\n", encoding="utf-8")
+    (tmp_path / "config.local.yaml").write_text("tts:\n  engine: chatterbox\n pronounce:\n    Angelo: x\n", encoding="utf-8")
+    with pytest.raises(ConfigError) as e:
+        load_config(tmp_path / "config.yaml")
+    msg = str(e.value)
+    assert "config.local.yaml has a formatting problem on line" in msg and "spaces" in msg
