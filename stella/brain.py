@@ -24,10 +24,12 @@ MAX_TOOL_ROUNDS = 3
 
 
 def clean_pasted(text: str) -> str:
-    """Undo junk that sneaks in when text is copied out of a web page or chat app:
-    escaped markdown (\\* and \\_) and HTML space codes. Without this, {user\\_name} would never
-    get replaced with your name."""
-    return text.replace("&#x20;", " ").replace("&nbsp;", " ").replace("\\_", "_").replace("\\*", "*")
+    """Undo junk that sneaks in when text is copied out of a web page or chat app: escaped
+    markdown (\\- \\* \\_ \\# and friends) and HTML space codes. Without this, {user\\_name} would
+    never get replaced with your name, and a pasted list reads as "\\- Who I am"."""
+    import re
+    text = text.replace("&#x20;", " ").replace("&nbsp;", " ")
+    return re.sub(r"\\([-*_#>`\[\]().!+|{}~])", r"\1", text)
 
 
 class Brain:

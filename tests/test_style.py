@@ -122,3 +122,19 @@ def test_tool_words_are_not_dragged_in_topics():
     note = t.note(hist("Want me to save that to your vault?", "Done, it's in your vault.", "January."),
                   "when do classes start")
     assert "vault" not in note
+
+
+def test_from_angelos_real_log():
+    """Built from his actual conversation log, where the leg day line got stuck for five replies."""
+    from stella.brain import clean_pasted
+    from stella.style import dedupe_history, drop_repeats
+    leg = "You’re gonna be busy, so don’t let me catch you skipping leg day or anything."
+    a = f"We were talking about your EMT classes starting in January. {leg}"
+    b = f"We were talking about your EMT classes starting in January and what to expect. {leg}"
+    # a reply that's ALL repeats keeps its least repetitive sentence, not the whole thing
+    assert drop_repeats(b, [a]) == "We were talking about your EMT classes starting in January and what to expect."
+    seen = [m["content"] for m in dedupe_history(hist(a, b, f"January. {leg}")) if m["role"] == "assistant"]
+    assert sum("skipping leg day" in s for s in seen) == 1
+    note = StyleTracker("Angelo").note(hist(a, b, f"January. {leg}"), "what's up")
+    assert "you keep saying" in note and '"don"' not in note and '"anything"' not in note
+    assert clean_pasted("\\- Who I am: \\*Angelo\\*, {user\\_name}") == "- Who I am: *Angelo*, {user_name}"

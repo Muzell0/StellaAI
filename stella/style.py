@@ -68,9 +68,24 @@ def drop_repeats(text: str, earlier: list[str], n: int = 5) -> str:
         seen |= _grams(e, n)
     if not seen or not text:
         return text
-    kept = [s for s in _SENTENCE.split(text) if not (_grams(s, n) & seen)]
-    out = " ".join(kept).strip()
-    return out if out else text
+    sentences = [s for s in _SENTENCE.split(text) if s.strip()]
+    kept = [s for s in sentences if not (_grams(s, n) & seen)]
+    if kept:
+        return " ".join(kept).strip()
+    # Every sentence is a repeat. Keep just the least repetitive one: she still answers, but the
+    # catchphrase doesn't come along for the ride.
+    return least_repeated(sentences, earlier, n) if sentences else text
+
+
+def least_repeated(sentences: list[str], earlier: list[str], n: int = 5) -> str:
+    seen: set[str] = set()
+    for e in earlier:
+        seen |= _grams(e, n)
+
+    def overlap(s: str) -> float:
+        g = _grams(s, n)
+        return len(g & seen) / max(1, len(g))
+    return min(sentences, key=overlap).strip()
 
 
 def is_repeat(sentence: str, earlier: list[str], n: int = 5) -> bool:
@@ -98,7 +113,8 @@ he her here hers him his how i i'd i'll i'm i've if in into is isn't it it's its
 now of off oh ok okay on one or our out over really right said say so some still sure than that that's the their
 them then there these they this those though to too up us very was we well were what what's when where which while
 who why will with would yeah yes you you'd you'll you're you've your yours actually gonna wanna gotta lol hey
-something thing things time back go going know let make need see think want way good bad""".split())
+something thing things time back go going know let make need see think want way good bad
+anything everything nothing anyone everyone someone anyway gonna gotta kinda sorta pretty much""".split())
 # Words that come from doing her job (confirming a save, a timer, a search), not from dragging in a topic.
 _TOOL_WORDS = set("""vault note notes saved save saving timer timers minute minutes second seconds hour hours
 opened opening open search searched searching clock music song volume playing paused spotify app apps website
@@ -113,8 +129,9 @@ class StyleTracker:
         self.window = window
 
     def note(self, history: list[dict], user_text: str = "") -> str:
-        mine = [m["content"] for m in history if m.get("role") == "assistant"][-self.window:]
-        his = " ".join(m["content"] for m in history if m.get("role") == "user")[-2000:] + " " + user_text
+        straight = lambda t: (t or "").replace("\u2019", "'").replace("\u2018", "'")   # don’t -> don't
+        mine = [straight(m["content"]) for m in history if m.get("role") == "assistant"][-self.window:]
+        his = straight(" ".join(m["content"] for m in history if m.get("role") == "user")[-2000:] + " " + user_text)
         if len(mine) < 2:
             return ""
         tips = []
@@ -143,6 +160,8 @@ class StyleTracker:
             tips.append(f"don't open with \"{same[0].capitalize()}\" again; start differently")
 
         his_words = set(_WORD.findall(his.lower()))
+        for line in stuck:                     # words from a stuck line are already covered above
+            his_words |= set(_WORD.findall(line.lower().replace("\u2019", "'")))
         topics = Counter()
         for r in low:
             for w in set(_WORD.findall(r)):

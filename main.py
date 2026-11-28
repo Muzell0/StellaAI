@@ -32,7 +32,7 @@ from stella.knowledge import KnowledgeBase
 from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
-from stella.style import drop_repeats, is_assistant_ism, is_repeat, pick_greeting, scrub
+from stella.style import drop_repeats, is_assistant_ism, is_repeat, least_repeated, pick_greeting, scrub
 from stella.tools import ToolBox
 from stella.web import NullBus
 
@@ -176,8 +176,8 @@ class Stella:
                 chunk = clean_chunk(chunk)
                 if chunk:
                     self.speaker.say(chunk)
-            if not spoken[0] and skipped:   # everything was a repeat: better to repeat than to say nothing
-                self.speaker.say(" ".join(skipped))
+            if not spoken[0] and skipped:   # everything was a repeat: say the least repetitive bit, not nothing
+                self.speaker.say(least_repeated(skipped, earlier))
             print()
         except Exception as e:
             print(f"\n[brain] couldn't reach the LLM: {e}")
