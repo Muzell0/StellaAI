@@ -43,6 +43,9 @@ class Brain:
         self.history_turns = int(llm_cfg.get("history_turns", 12))
         self.disable_thinking = bool(llm_cfg.get("disable_thinking", True))
         self.keep_alive = llm_cfg.get("keep_alive", "30m")
+        # How much conversation the model can hold at once. Her prompt alone is ~3,400 tokens (personality,
+        # examples, about you, tool list), so a small default would quietly cut off the start of it.
+        self.num_ctx = int(llm_cfg.get("num_ctx", 8192) or 0)
 
         provider = llm_cfg.get("provider", "auto")
         if provider == "auto":
@@ -208,6 +211,7 @@ class Brain:
             "options": {
                 "temperature": self.temperature,
                 "num_predict": max_tokens or self.max_tokens,
+                **({"num_ctx": self.num_ctx} if self.num_ctx else {}),
             },
         }
         if self.disable_thinking and self._send_think:

@@ -117,8 +117,11 @@ class Stella:
         print(f"{CYAN}{self.name}:{RESET} {line}")
         self.bus.emit("reply", text=line, tools=[])
         self.state("offline")
-        for sentence in re.split(r"(?<=[.!?])\s+", line):   # one at a time, so she pauses between them
-            self.speaker.say(sentence)
+        if getattr(self.speaker, "bundle_chars", 0):
+            self.speaker.say(line)          # slower voices: one chunk, so there's no gap between sentences
+        else:
+            for sentence in re.split(r"(?<=[.!?])\s+", line):   # Kokoro: one at a time, so she pauses naturally
+                self.speaker.say(sentence)
         self.speaker.wait()
 
     def respond(self, user_text: str, t_heard: float, via: str = "voice") -> None:

@@ -20,6 +20,7 @@ llm:
   max_tokens: 400              # keeps spoken replies from rambling
   history_turns: 12            # how many back-and-forths Stella remembers this session
   disable_thinking: true       # Qwen3 "thinking" adds a lot of delay; this turns it off
+  num_ctx: 8192                   # how much conversation she can hold at once (her prompt alone is ~3.4k). Uses GPU memory.
   keep_alive: 30m              # how long Ollama keeps the model in VRAM after the last message (-1 = forever)
 
 stt:
