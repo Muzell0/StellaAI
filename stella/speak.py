@@ -62,7 +62,9 @@ class Speaker:
         # so there are no gaps while the next chunk is still being made.
         fast = bool(getattr(self.backend, "fast", True))
         fs = tts_cfg.get("fast_start", "auto")
-        self.fast_start = fast if fs in ("auto", None) else bool(fs)
+        # Every voice starts on a short first clause now: on a slow voice that's the difference
+        # between hearing her in ~1.5s and waiting for a whole 170-character sentence to render.
+        self.fast_start = True if fs in ("auto", None) else bool(fs)
         bc = tts_cfg.get("bundle_chars", "auto")
         self.bundle_chars = (0 if fast else 110) if bc in ("auto", None) else int(bc)
 
@@ -139,12 +141,12 @@ class Speaker:
                 self._text_q.task_done()
 
     def _play_worker(self) -> None:
-        from .player import pause_after, trim_silence
+        from .player import pause_after, shorten_gaps, trim_silence
 
         while True:
             audio, sr, text = self._audio_q.get()
             try:
-                audio = trim_silence(audio, sr)
+                audio = shorten_gaps(trim_silence(audio, sr), sr)
                 gap = pause_after(text, self.pause_sentence, self.pause_clause, self.pause_split)
                 parts = [audio, np.zeros(int(sr * gap), dtype=np.float32)]
                 if self.lead_in > 0 and self._out.is_idle():

@@ -92,7 +92,7 @@ def test_stuck_catchphrase_is_caught_three_ways():
     replies = [f"We were talking about your classes. {LEG}", f"January. {LEG}", "Four."]
     assert repeated_lines(replies) == [LEG]
     note = StyleTracker("Angelo").note(hist(*replies, user="I meant leg day"))
-    assert "you keep saying" in note and "skipping leg day" in note           # 1. she's told
+    assert "reusing a line" in note and "leg day" not in note                 # 1. she's told, without hearing it again
     cleaned = dedupe_history(hist(*replies))
     assert LEG not in cleaned[3]["content"] and cleaned[3]["content"] == "January."  # 2. memory cleaned
     assert is_repeat("You’re gonna be busy, so don’t let me catch you skipping leg day.", replies)   # 3. not said
@@ -136,7 +136,7 @@ def test_from_angelos_real_log():
     seen = [m["content"] for m in dedupe_history(hist(a, b, f"January. {leg}")) if m["role"] == "assistant"]
     assert sum("skipping leg day" in s for s in seen) == 0     # stuck lines are purged entirely
     note = StyleTracker("Angelo").note(hist(a, b, f"January. {leg}"), "what's up")
-    assert "you keep saying" in note and '"don"' not in note and '"anything"' not in note
+    assert "reusing a line" in note and '"don"' not in note and '"anything"' not in note
     assert clean_pasted("\\- Who I am: \\*Angelo\\*, {user\\_name}") == "- Who I am: *Angelo*, {user_name}"
 
 
@@ -177,3 +177,11 @@ def test_uh_huh_replay():
     main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk).respond("Uh-huh.", 0.0)
     from stella.style import QUICK_REPLIES
     assert len(spk.said) == 1 and spk.said[0] in QUICK_REPLIES
+
+
+def test_sound_tag_cant_smuggle_a_catchphrase():
+    """His 6:03 boot: "[chuckle] You're gonna be busy," got past the filter because "chuckle" looked new."""
+    from stella.style import is_repeat
+    leg = "You’re gonna be busy, so don’t let me catch you skipping leg day or anything."
+    assert is_repeat("[chuckle] You’re gonna be busy,", [f"January. {leg}"])
+    assert not is_repeat("[chuckle] Okay, that one was actually funny.", [f"January. {leg}"])

@@ -40,9 +40,16 @@ def is_assistant_ism(sentence: str) -> bool:
 
 # ---------------------------------------------------------------------------- repetition
 
+def _words(text: str) -> list[str]:
+    """The words of a line, lowercased. Sound tags like [chuckle] aren't words: a catchphrase with a
+    laugh in front of it is still the catchphrase."""
+    text = re.sub(r"\[[a-z ]+\]", " ", (text or "").lower().replace("\u2019", "'"))
+    return re.findall(r"[a-z0-9']+", text)
+
+
 def _grams(text: str, n: int = 5) -> set[str]:
     """Every run of n words, lowercased. Two sentences that share one are basically the same line."""
-    w = re.findall(r"[a-z0-9']+", (text or "").lower().replace("\u2019", "'"))
+    w = _words(text)
     return {" ".join(w[i:i + n]) for i in range(len(w) - n + 1)}
 
 
@@ -88,7 +95,7 @@ def least_repeated(sentences: list[str], earlier: list[str], n: int = 5, rng=ran
     whole = [s.strip() for s in _SENTENCE.split(" ".join(sentences)) if s.strip()] or sentences
 
     def overlap(s: str) -> float:
-        k = max(1, min(n, len(re.findall(r"[a-z0-9']+", s.lower().replace("\u2019", "'")))))
+        k = max(1, min(n, len(_words(s))))
         g = _grams(s, k)
         seen = set().union(*(_grams(e, k) for e in earlier)) if earlier else set()
         return len(g & seen) / max(1, len(g))
@@ -102,7 +109,7 @@ def is_repeat(sentence: str, earlier: list[str], n: int = 5) -> bool:
     """Is this basically something she already said? Short pieces (like a fast-start "You're gonna
     be busy,") are checked at their own length, so they can't sneak a catchphrase out a bit at a
     time. Three words or fewer never count ("Done.", "Got it.")."""
-    words = re.findall(r"[a-z0-9']+", (sentence or "").lower().replace("\u2019", "'"))
+    words = _words(sentence)
     if len(words) < 4:
         return False
     k = min(n, len(words))
@@ -165,7 +172,9 @@ class StyleTracker:
 
         stuck = repeated_lines(mine)
         if stuck:
-            tips.append(f"you keep saying \"{stuck[0]}\"; never say that again, or anything like it")
+            # Never quote the line itself: a small model reads "don't say X" and says X. The line is
+            # already purged from the history she sees, so a general nudge is all she needs.
+            tips.append("you've been reusing a line across replies; every sentence this time should be new")
 
         names = list(NICKNAMES) + ([self.user] if self.user else [])
         used = Counter()

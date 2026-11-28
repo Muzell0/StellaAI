@@ -37,6 +37,32 @@ def trim_silence(audio: np.ndarray, sr: int, threshold: float = 0.004, keep: flo
     return audio[start:end]
 
 
+def shorten_gaps(audio: np.ndarray, sr: int, max_gap: float = 0.55, threshold: float = 0.006,
+                 frame: float = 0.02) -> np.ndarray:
+    """Cut any silence inside a clip down to max_gap. Neural voices sometimes leave a 2 or 3 second
+    hole mid-sentence; a natural pause is well under a second, so anything longer is a glitch."""
+    f = max(1, int(sr * frame))
+    n = len(audio) // f
+    if n < 3:
+        return audio
+    quiet = np.sqrt(np.mean(audio[: n * f].reshape(n, f) ** 2, axis=1)) < threshold
+    keep_frames = int(max_gap / frame)
+    parts, i = [], 0
+    while i < n:
+        j = i
+        while j < n and quiet[j] == quiet[i]:
+            j += 1
+        if quiet[i] and j - i > keep_frames:
+            half = keep_frames // 2       # keep the edges of the pause so the cut sounds natural
+            parts.append(audio[i * f:(i + half) * f])
+            parts.append(audio[(j - (keep_frames - half)) * f:j * f])
+        else:
+            parts.append(audio[i * f:j * f])
+        i = j
+    parts.append(audio[n * f:])
+    return np.concatenate(parts) if parts else audio
+
+
 def pause_after(text: str, sentence: float, clause: float, split: float) -> float:
     """How long to pause after this chunk, based on how it ends."""
     text = text.rstrip()

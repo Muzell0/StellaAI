@@ -76,9 +76,31 @@ class ChatterboxEngine:
             if want != self.current:
                 self._use(want)
             wav = self.model.generate(text, **kw)
-        if hasattr(wav, "detach"):
-            wav = wav.detach().cpu().numpy()
+            if hasattr(wav, "detach"):
+                wav = wav.detach().cpu().numpy()
+            # Hand cached GPU memory back after every clip. Long clips grow PyTorch's cache, and on a
+            # full 12GB card Windows then spills to system RAM, which makes every clip after it crawl.
+            free_vram()
         return np.asarray(wav, dtype=np.float32).reshape(-1)
+
+
+def free_vram() -> None:
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def vram_note() -> str:
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return f", {torch.cuda.memory_reserved() / 2**30:.1f} GB VRAM"
+    except Exception:
+        pass
+    return ""
 
 
 class FakeEngine:
@@ -123,7 +145,10 @@ def serve(engine, port: int) -> ThreadingHTTPServer:
                 audio = engine.speak(text, float(req.get("exaggeration", 0.5)),
                                      float(req.get("cfg_weight", 0.5)), float(req.get("temperature", 0.8)),
                                      voice=req.get("voice") or None)
-                print(f"[voice server] {len(text)} chars in {time.perf_counter() - t0:.2f}s", flush=True)
+                took = time.perf_counter() - t0
+                secs = len(audio) / float(engine.sr)
+                print(f"[voice server] {len(text)} chars -> {secs:.1f}s of speech in {took:.2f}s "
+                      f"({secs / max(took, 1e-6):.1f}x real time{vram_note()})", flush=True)
                 self._send(200, to_wav(audio, engine.sr), "audio/wav")
             except Exception as e:
                 print(f"[voice server] error: {e}", flush=True)

@@ -173,3 +173,30 @@ def test_no_bundling_keeps_old_behavior():
     for tok in "One. Two. Three.".split(" "):
         out += c.feed(tok + " ")
     assert out + c.flush() == ["One.", "Two.", "Three."]
+
+
+def test_slow_voice_starts_short_then_chunks_grow():
+    """The space fact took 6.2s to render as one 169-char chunk. Now the first clause goes out alone."""
+    c = SentenceChunker(fast_start=True, bundle_chars=110)
+    text = ("The Milky Way galaxy is about 100,000 light-years in diameter, but our solar system is just a "
+            "small part of it. It's like a speck of dust. In a big cake. Honestly, a glittery one. "
+            "The universe is expanding, and every galaxy is drifting away from every other galaxy out there. ")
+    out = []
+    for w in text.split(" "):
+        out += c.feed(w + " ")
+    out += c.flush()
+    assert out[0] == "The Milky Way galaxy is about 100,000 light-years in diameter,"
+    assert len(out[1]) >= 55 and len(out[1]) < 110        # second chunk is half size
+    assert " ".join(out).split() == text.split()           # nothing lost or doubled
+
+
+def test_long_dead_air_inside_a_clip_is_cut():
+    import numpy as np
+    from stella.player import shorten_gaps
+    sr = 24000
+    tone = (0.2 * np.sin(np.arange(sr) * 0.1)).astype(np.float32)
+    clip = np.concatenate([tone, np.zeros(sr * 3, dtype=np.float32), tone])       # 3s hole mid-sentence
+    out = shorten_gaps(clip, sr)
+    assert abs(len(out) / sr - 2.55) < 0.05                                       # hole is now 0.55s
+    short = np.concatenate([tone, np.zeros(int(sr * 0.3), dtype=np.float32), tone])
+    assert len(shorten_gaps(short, sr)) == len(short)                             # natural pauses untouched

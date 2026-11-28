@@ -101,6 +101,7 @@ class SentenceChunker:
         self.bundle = int(bundle_chars or 0)
         self.pending: list[str] = []
         self.emitted = False
+        self.chunks = 0
 
     def feed(self, text: str) -> list[str]:
         self.buf += text
@@ -136,13 +137,18 @@ class SentenceChunker:
         if self.bundle:
             out = []
             for s in sentences:
-                if not self.emitted and not out:      # the first sentence goes out right away
+                if not self.emitted and not out:      # the first piece goes out right away
                     out.append(s)
+                    self.chunks += 1
                     continue
                 self.pending.append(s)
-                if len(" ".join(self.pending)) >= self.bundle:
+                # Chunks grow: the second only needs to be ready by the time the (short) first one
+                # finishes playing, so it's half size; after that, full bundles.
+                want = self.bundle // 2 if self.chunks == 1 else self.bundle
+                if len(" ".join(self.pending)) >= want:
                     out.append(" ".join(self.pending))
                     self.pending = []
+                    self.chunks += 1
             sentences = out
         if sentences:
             self.emitted = True
