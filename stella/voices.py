@@ -20,7 +20,6 @@ from __future__ import annotations
 import io
 import os
 import subprocess
-import sys
 import time
 import wave
 from pathlib import Path
@@ -213,6 +212,8 @@ class ChatterboxVoice(_HTTPVoice):
                      "cfg_weight": float(cfg.get("cfg_weight", 0.5)),
                      "temperature": float(cfg.get("temperature", 0.8))}
         self.proc = None
+        self.cfg = cfg
+        self._restarts = 0
         # Turbo can laugh, chuckle, sigh, and gasp from tags in the text. The standard model can't.
         self.tags = frozenset(("laugh", "chuckle", "sigh", "gasp")) if str(cfg.get("model", "turbo")) == "turbo" else frozenset()
         if not self._alive():
@@ -261,6 +262,19 @@ class ChatterboxVoice(_HTTPVoice):
         r = self._http.post(f"{self.url}/v1/audio/speech", json=body)
         r.raise_for_status()
         return decode_wav(r.content)
+
+    def synth(self, text: str) -> np.ndarray | None:
+        try:
+            return super().synth(text)
+        except Exception:
+            # The voice server died (GPU hiccup, killed by hand...). Bring it back once, then retry.
+            if self._restarts >= 2 or self._alive():
+                raise
+            self._restarts += 1
+            print("\n[voice] the voice server stopped; restarting it...")
+            self.close()
+            self._start_server(self.cfg)
+            return super().synth(text)
 
     def say_as(self, text: str, clip: str) -> np.ndarray | None:
         """Speak in the voice cloned from `clip` (used by the voice audition script)."""

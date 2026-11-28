@@ -99,6 +99,10 @@ now of off oh ok okay on one or our out over really right said say so some still
 them then there these they this those though to too up us very was we well were what what's when where which while
 who why will with would yeah yes you you'd you'll you're you've your yours actually gonna wanna gotta lol hey
 something thing things time back go going know let make need see think want way good bad""".split())
+# Words that come from doing her job (confirming a save, a timer, a search), not from dragging in a topic.
+_TOOL_WORDS = set("""vault note notes saved save saving timer timers minute minutes second seconds hour hours
+opened opening open search searched searching clock music song volume playing paused spotify app apps website
+browser stats gpu cpu memory remember conversation folder""".split())
 
 
 class StyleTracker:
@@ -142,7 +146,7 @@ class StyleTracker:
         topics = Counter()
         for r in low:
             for w in set(_WORD.findall(r)):
-                if len(w) >= 3 and w not in _STOP and w not in his_words and w not in names:
+                if len(w) >= 3 and w not in _STOP and w not in _TOOL_WORDS and w not in his_words and w not in names:
                     topics[w] += 1
         dragged = [w for w, c in topics.most_common(3) if c >= 2]
         if dragged:

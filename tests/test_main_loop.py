@@ -179,3 +179,20 @@ def test_she_never_goes_silent_from_the_repeat_filter():
     st, spk = _stella_with([line], [{"role": "user", "content": "x"}, {"role": "assistant", "content": line}])
     st.respond("what do you think", 0.0)
     assert spk.said == [line]
+
+
+def test_bundled_chunk_keeps_new_sentences_around_a_repeat():
+    leg = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
+    st, spk = _stella_with(["January. " + leg + " Also, the first week is mostly paperwork."],
+                           [{"role": "user", "content": "x"}, {"role": "assistant", "content": leg}])
+    st.speaker.bundle_chars = 200            # Chatterbox-style: the whole reply arrives as one chunk
+    st.respond("when do classes start", 0.0)
+    assert spk.said == ["January.", "Also, the first week is mostly paperwork."]   # repeat gone, neighbor kept
+
+
+def test_empty_reply_is_flagged_not_silent(capsys):
+    st, spk = _stella_with([], [])
+    events = []
+    st.bus = type("B", (), {"emit": lambda self, kind, **d: events.append(kind)})()
+    st.respond("hello?", 0.0)
+    assert "empty reply" in capsys.readouterr().out and "error" in events

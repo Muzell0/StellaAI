@@ -115,3 +115,10 @@ def test_sweep_name_needs_three_of_four():
     t = StyleTracker("Angelo")
     assert "his name" not in t.note(hist("Angelo, good plan.", "Sure thing, Angelo.", "Fine."))
     assert "his name" in t.note(hist("Angelo, good plan.", "Sure, Angelo.", "Fine, Angelo.", "Ok."))
+
+
+def test_tool_words_are_not_dragged_in_topics():
+    t = StyleTracker("Angelo")
+    note = t.note(hist("Want me to save that to your vault?", "Done, it's in your vault.", "January."),
+                  "when do classes start")
+    assert "vault" not in note

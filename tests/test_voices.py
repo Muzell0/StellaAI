@@ -4,7 +4,6 @@ No real models or internet: scripts/voice_server.py has a --fake mode that retur
 """
 
 import json
-import os
 import socket
 import sys
 import threading
@@ -136,3 +135,17 @@ def test_chatterbox_can_speak_in_a_cloned_voice(fake_server, tmp_path):
     v = voices.ChatterboxVoice({"port": fake_server})
     clip = tmp_path / "seed.wav"
     assert len(v.say_as("in a different voice", str(clip))) > 0
+
+
+def test_chatterbox_restarts_a_dead_voice_server():
+    port = free_port()
+    v = voices.ChatterboxVoice({"port": port, "python": sys.executable, "start_timeout": 30, "server_args": ["--fake"]})
+    try:
+        first = v.proc
+        first.kill()
+        first.wait(timeout=10)
+        assert len(v.synth("still talking")) > 0        # came back on its own
+        assert v.proc is not first and v.proc.poll() is None
+    finally:
+        v.close()
+        v.proc.wait(timeout=10)

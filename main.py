@@ -144,15 +144,22 @@ class Stella:
         skipped: list[str] = []
         spoken = [0]
 
-        def speakable_line(sentence: str) -> bool:
-            if is_assistant_ism(sentence):
-                return False
-            # A repeated line is a tic, unless a tool ran this turn ("Opening Spotify" twice is fine).
-            if not getattr(self.brain, "last_tool_calls", None) and is_repeat(sentence, earlier):
-                skipped.append(sentence)
-                return False
-            spoken[0] += 1
-            return True
+        def clean_chunk(chunk: str) -> str:
+            """What's left of a chunk to say out loud. Checked sentence by sentence, because slower
+            voices get several sentences bundled into one chunk and one bad sentence shouldn't take
+            its neighbors down with it."""
+            keep = []
+            for sentence in re.split(r"(?<=[.!?])\s+", chunk):
+                if not sentence.strip() or is_assistant_ism(sentence):
+                    continue
+                # A repeated line is a tic, unless a tool ran this turn ("Opening Spotify" twice is fine).
+                if not getattr(self.brain, "last_tool_calls", None) and is_repeat(sentence, earlier):
+                    skipped.append(sentence)
+                    continue
+                keep.append(sentence)
+            if keep:
+                spoken[0] += 1
+            return " ".join(keep)
 
         try:
             for token in self.brain.stream_reply(user_text):
@@ -160,15 +167,16 @@ class Stella:
                 print(token, end="", flush=True)
                 reply.append(token)
                 self.bus.emit("token", text=token)
-                for sentence in chunker.feed(token):
-                    if speakable_line(sentence):   # no "I'm here to help", no stuck catchphrases
-                        self.speaker.say(sentence)
-            for sentence in chunker.flush():
-                if speakable_line(sentence):
-                    self.speaker.say(sentence)
-            if not spoken[0]:          # everything was a repeat: better to repeat than to say nothing
-                for sentence in skipped:
-                    self.speaker.say(sentence)
+                for chunk in chunker.feed(token):
+                    chunk = clean_chunk(chunk)     # no "I'm here to help", no stuck catchphrases
+                    if chunk:
+                        self.speaker.say(chunk)
+            for chunk in chunker.flush():
+                chunk = clean_chunk(chunk)
+                if chunk:
+                    self.speaker.say(chunk)
+            if not spoken[0] and skipped:   # everything was a repeat: better to repeat than to say nothing
+                self.speaker.say(" ".join(skipped))
             print()
         except Exception as e:
             print(f"\n[brain] couldn't reach the LLM: {e}")
@@ -181,6 +189,11 @@ class Stella:
         final = scrub("".join(reply).strip())
         if not getattr(self.brain, "last_tool_calls", None):
             final = drop_repeats(final, earlier)
+        if not final:   # the brain answered with nothing at all: say so instead of going quiet
+            print("(no reply)")
+            print("[brain] The LLM sent back an empty reply. If this keeps happening, check llm.model and "
+                  "llm.provider in config.yaml.")
+            self.bus.emit("error", text="I drew a blank on that one. Try again?")
         self.bus.emit("reply", text=final, tools=tools)
         if self.log is not None and final:
             try:
@@ -556,8 +569,8 @@ def main() -> int:
     # ---- web page: see her, type to her, tap to talk (http://127.0.0.1:8765)
     inbox: queue.Queue = queue.Queue()
     bus, web = None, None
-    wcfg = cfg.get("web", {}) or {}
-    if wcfg.get("enabled", True) and not args.no_web and not args.ptt:
+    webcfg = cfg.get("web", {}) or {}
+    if webcfg.get("enabled", True) and not args.no_web and not args.ptt:
         from stella.tools.timers import active as active_timers
         from stella.web import Bus, LevelMeter, WebServer
 
@@ -571,10 +584,10 @@ def main() -> int:
                     "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
                              if knowledge and len(knowledge.sources) == 1 else None,
                     "tools": list(toolbox.tools), "timers": active_timers(),
-                    "model": cfg["llm"].get("model"), "theme": wcfg.get("theme", "eye"),
+                    "model": cfg["llm"].get("model"), "theme": webcfg.get("theme", "eye"),
                     "voice": speaker.engine_name}
 
-        web = WebServer(wcfg, bus, inbox, hello=hello, timers=active_timers)
+        web = WebServer(webcfg, bus, inbox, hello=hello, timers=active_timers)
         try:
             web.start()
             print(f"[boot] web page: {web.url}")
@@ -602,7 +615,7 @@ def main() -> int:
     print("  Say or type 'goodbye' to shut down. Ctrl+C to force quit.")
     if web is not None:
         print(f"  Open {web.url} to see her and type to her.")
-        if wcfg.get("open_browser", True):
+        if webcfg.get("open_browser", True):
             import webbrowser
             threading.Timer(0.3, lambda: webbrowser.open(web.url)).start()
     user = str(cfg["assistant"].get("user_name", "") or "")

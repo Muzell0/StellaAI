@@ -7,6 +7,7 @@ assistant:
   user_name: Angelo            # what Stella calls you
   system_prompt_file: prompts/stella_system.md
   about_file: prompts/about_me.md   # private notes about you (gitignored). Start from prompts/about_me.example.md
+  examples_file: prompts/stella_examples.md   # example exchanges showing how she sounds (tone only, no facts)
 
 llm:
   # Ollama (default):        http://127.0.0.1:11434/v1
@@ -20,7 +21,8 @@ llm:
   max_tokens: 400              # keeps spoken replies from rambling
   history_turns: 12            # how many back-and-forths Stella remembers this session
   disable_thinking: true       # Qwen3 "thinking" adds a lot of delay; this turns it off
-  num_ctx: 8192                   # how much conversation she can hold at once (her prompt alone is ~3.4k). Uses GPU memory.
+  num_ctx: 8192                # how much conversation she can hold at once (her prompt alone is ~3.4k). Uses GPU memory.
+  style_notes: true            # per-reply nudges when she overuses a nickname, opener, catchphrase, or topic
   keep_alive: 30m              # how long Ollama keeps the model in VRAM after the last message (-1 = forever)
 
 stt:
