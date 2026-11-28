@@ -26,3 +26,14 @@ def test_normal_sentences_dont_exit():
 
 def test_old_name_no_longer_works():
     assert not is_exit("goodbye eve", "Stella")
+
+
+def test_sign_offs():
+    import random
+    import main
+    rng = random.Random(1)
+    late = {main.pick_sign_off("Angelo", 23, rng) for _ in range(40)}
+    assert all("Angelo" in s for s in late)                     # late night: tells you to sleep
+    day = {main.pick_sign_off("Angelo", 15, rng) for _ in range(40)}
+    assert day <= set(main.SIGN_OFFS) and len(day) > 1           # daytime: varies
+    assert main.pick_sign_off("", 2, rng) in main.SIGN_OFFS      # no name: no "{user}" left over

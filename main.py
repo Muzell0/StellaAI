@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import os
 import queue
+import random
+import re
 import sys
 import threading
 import time
@@ -32,6 +34,26 @@ from stella.tools import ToolBox
 from stella.web import NullBus
 
 EXIT_WORDS = ("goodbye", "bye", "shut down", "shutdown", "power down", "exit", "quit")
+
+# How she signs off. {user} is your name. Each sentence is spoken separately so she pauses between them.
+SIGN_OFFS = (
+    "Shutting down. Try not to miss me.",
+    "Alright, I'm out. Behave.",
+    "Going dark. You know where to find me.",
+    "Fine. I'll be here when you need me. Obviously.",
+    "Logging off. Don't break anything while I'm gone.",
+)
+LATE_SIGN_OFFS = (   # 11 PM to 5 AM
+    "Shutting down. Go to bed, {user}.",
+    "Night, {user}. Actually sleep this time.",
+    "Going dark. It's late, {user}. Get some sleep.",
+)
+
+
+def pick_sign_off(user: str, hour: int, rng=random) -> str:
+    late = hour >= 23 or hour < 5
+    line = rng.choice(LATE_SIGN_OFFS if late and user else SIGN_OFFS)
+    return line.format(user=user)
 
 try:  # make colors work in older Windows consoles too
     import colorama
@@ -86,10 +108,14 @@ class Stella:
         self.speaker.say(text)
 
     def shutdown_line(self) -> None:
-        print(f"{self.name}: Shutting down. Later.")
-        self.bus.emit("reply", text="Shutting down. Later.", tools=[])
+        user = str(self.cfg["assistant"].get("user_name", "") or "")
+        line = pick_sign_off(user, time.localtime().tm_hour)
+        self.last_sign_off = line
+        print(f"{CYAN}{self.name}:{RESET} {line}")
+        self.bus.emit("reply", text=line, tools=[])
         self.state("offline")
-        self.speaker.say("Shutting down. Later.")
+        for sentence in re.split(r"(?<=[.!?])\s+", line):   # one at a time, so she pauses between them
+            self.speaker.say(sentence)
         self.speaker.wait()
 
     def respond(self, user_text: str, t_heard: float, via: str = "voice") -> None:
@@ -341,11 +367,14 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                     return
                 continue
 
-            if kind == "listen":   # the page's mic button: same as saying her name
+            if kind == "listen":   # the page's mic button: tap to talk, tap again to send (or cancel)
+                if getattr(listener, "finish", None) and listener.finish():
+                    status("(mic button: done talking)")
+                    continue
                 listener.pause()
                 chime("wake")
-                listen(6.0)
-                status("listening...")
+                listen(8.0)
+                status("listening... (tap the mic again when you're done)")
                 continue
 
             if kind == "announce":

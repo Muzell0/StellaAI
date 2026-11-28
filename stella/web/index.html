@@ -216,7 +216,7 @@ body.ascii #hints span,body.ascii #toast{font-family:var(--mono)}
 <div id="hints" class="glass">
   <span><kbd>Enter</kbd>send</span>
   <span><kbd>Shift Enter</kbd>new line</span>
-  <span><kbd>Ctrl Space</kbd>talk</span>
+  <span><kbd>Ctrl Space</kbd>talk / done</span>
   <span><kbd>/</kbd>type</span>
   <span><kbd>T</kbd>theme</span>
 </div>
@@ -254,7 +254,10 @@ function setState(s, extra) {
   if (s === "listening" && extra && extra.seconds > 5.5) sub = "go ahead, I'm still here";
   $("capt").textContent = h || "";
   $("capsub").textContent = sub || "";
-  $("mic").classList.toggle("on", s === "listening" || s === "hearing");
+  const on = s === "listening" || s === "hearing";
+  $("mic").classList.toggle("on", on);
+  $("mic").title = on ? "Done talking (Ctrl+Space)" : "Talk (Ctrl+Space)";
+  $("mic").setAttribute("aria-label", on ? "Done talking" : "Talk to Stella");
   $("conn").textContent = s === "offline" ? "offline" : "online · local";
   orb.target(s);
 }

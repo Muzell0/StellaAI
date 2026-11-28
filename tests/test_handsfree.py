@@ -211,3 +211,33 @@ def test_near_misses_off_by_default():
     lis.idle()
     feed(lis, frames(0.2, False))
     assert drain(q) == []
+
+
+# ---------- mic button: tap again to finish ----------
+
+def test_finish_hands_over_what_was_said():
+    q = queue.Queue()
+    lis = Listener(q, EnergyVAD(0.01))
+    lis.capture(timeout=8.0)
+    feed(lis, frames(0.2, False) + frames(0.8, True))      # still talking, no silence yet
+    assert q.empty()
+    assert lis.finish() is True
+    kind, audio = q.get_nowait()
+    assert kind == "command" and len(audio) / 16000 >= 0.8
+    assert lis.state == WAITING
+
+
+def test_finish_before_saying_anything_cancels():
+    q = queue.Queue()
+    lis = Listener(q, EnergyVAD(0.01))
+    lis.capture(timeout=8.0)
+    feed(lis, frames(0.5, False))
+    assert lis.finish() is True
+    assert q.get_nowait() == ("timeout", None)
+
+
+def test_finish_does_nothing_when_not_recording():
+    q = queue.Queue()
+    lis = Listener(q, EnergyVAD(0.01))
+    lis.idle()
+    assert lis.finish() is False and q.empty()

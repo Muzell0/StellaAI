@@ -97,6 +97,16 @@ class Segmenter:
             return ("done", audio)
         return None
 
+    def finish(self):
+        """End the utterance now (the page's mic button pressed again). ("done", audio) if he said
+        something, otherwise ("timeout", None)."""
+        if self.speaking and self.speech_frames >= self.min_speech_frames:
+            audio = np.concatenate(self._seg).astype(np.float32)
+            self.reset(self.timeout)
+            return ("done", audio)
+        self.reset(self.timeout)
+        return ("timeout", None)
+
 
 class Listener:
     def __init__(self, events: queue.Queue, vad, wake_detector=None, *, wake_threshold: float = 0.5,
@@ -138,6 +148,17 @@ class Listener:
     def pause(self) -> None:
         with self._lock:
             self.state = WAITING
+
+    def finish(self) -> bool:
+        """Stop recording right now and hand over what was said (or a timeout if nothing was).
+        Returns False if she wasn't recording."""
+        with self._lock:
+            if self.state != CAPTURE:
+                return False
+            kind, audio = self.seg.finish()
+            self.state = WAITING
+            self.events.put(("timeout", None) if kind == "timeout" else ("command", audio))
+            return True
 
     # ------------------------------------------------------------------ audio (background thread)
 

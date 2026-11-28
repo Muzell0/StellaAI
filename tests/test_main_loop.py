@@ -109,7 +109,7 @@ def test_full_hands_free_conversation(monkeypatch):
     assert not t.is_alive()
 
     assert brain.heard == ["what time is it?", "tell me a joke", "another one", "typed works too"]
-    assert speaker.said[-1] == "Shutting down. Later."
+    assert " ".join(speaker.said[-len(st.last_sign_off.split(". ")):]) == st.last_sign_off
     assert "Your pizza timer is done." in speaker.said
     assert speaker.chimes == ["sleep", "wake", "wake", "wake"]
     assert "Stella?" not in brain.heard
