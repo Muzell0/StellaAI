@@ -1,0 +1,114 @@
+"""Transcribe a folder (or a zip) of videos into one readable document, using Stella's own Whisper.
+
+    python scripts/transcribe_videos.py "C:\\Users\\you\\Downloads\\some videos.zip"
+    python scripts/transcribe_videos.py "C:\\Users\\you\\Downloads\\some folder"
+
+Writes data/transcripts/<name>.md: every video's title (from its filename) and what's said in it,
+in order. Handy for learning from videos you save: hand the transcript to Stella (or to Claude).
+Uses the Whisper model and device from your config (GPU if you have one). Videos are only read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+VIDEO = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".mp3", ".m4a", ".wav"}
+
+
+def pretty_title(name: str) -> str:
+    """'005 - Thanks for the feedback #marvel #ai [7089...].mp4' -> '005 - Thanks for the feedback'."""
+    t = Path(name).stem
+    t = re.sub(r"\s*\[\d{6,}\]\s*$", "", t)          # TikTok id
+    t = re.sub(r"\s*#\S+", "", t)                      # hashtags
+    t = re.sub(r"\s*\.\.\.\s*$", "", t)
+    return re.sub(r"\s+", " ", t).strip(" -") or Path(name).stem
+
+
+def find_videos(folder: Path) -> list[Path]:
+    return sorted((p for p in folder.rglob("*") if p.suffix.lower() in VIDEO and p.is_file()),
+                  key=lambda p: p.name.lower())
+
+
+def transcribe_all(videos: list[Path], transcribe, title: str) -> str:
+    """transcribe(path) -> text. Returns the markdown document."""
+    out = [f"# {title}\n", f"{len(videos)} videos, transcribed {time.strftime('%Y-%m-%d')}.\n"]
+    for i, v in enumerate(videos, 1):
+        t0 = time.perf_counter()
+        try:
+            text = transcribe(v).strip()
+        except Exception as e:  # a broken file shouldn't stop the rest
+            text = f"(couldn't transcribe: {e})"
+        print(f"  [{i}/{len(videos)}] {time.perf_counter() - t0:4.1f}s  {pretty_title(v.name)[:70]}", flush=True)
+        out.append(f"\n## {pretty_title(v.name)}\n\n{text or '(no speech)'}\n")
+    return "".join(out)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Transcribe a folder or zip of videos")
+    ap.add_argument("source", help="a folder of videos, or a .zip of them")
+    ap.add_argument("--model", default=None, help="Whisper model (default: stt.model from config)")
+    a = ap.parse_args()
+
+    src = Path(a.source)
+    if not src.exists():
+        print(f"Not found: {src}")
+        return 1
+    import stella.quiet  # noqa: F401
+    from faster_whisper import WhisperModel
+
+    from stella.config import load_config
+
+    cfg = load_config()
+    stt = cfg.get("stt", {}) or {}
+    model_name = a.model or stt.get("model", "small.en")
+    device = stt.get("device", "auto")
+    tmp = None
+    try:
+        if src.suffix.lower() == ".zip":
+            tmp = Path(tempfile.mkdtemp(prefix="stella_videos_"))
+            print(f"Unzipping {src.name}...")
+            with zipfile.ZipFile(src) as z:
+                z.extractall(tmp)
+            folder = tmp
+        else:
+            folder = src
+        videos = find_videos(folder)
+        if not videos:
+            print("No videos found.")
+            return 1
+        print(f"Loading Whisper '{model_name}'...")
+        try:
+            model = WhisperModel(model_name, device="cuda" if device in ("auto", "cuda") else device,
+                                 compute_type="float16" if device in ("auto", "cuda") else "int8")
+        except Exception:
+            model = WhisperModel(model_name, device="cpu", compute_type="int8")
+
+        def transcribe(path: Path) -> str:
+            segments, _ = model.transcribe(str(path), beam_size=5, vad_filter=True)
+            return " ".join(s.text.strip() for s in segments)
+
+        print(f"Transcribing {len(videos)} videos...")
+        doc = transcribe_all(videos, transcribe, src.stem)
+        out_dir = ROOT / "data" / "transcripts"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"{src.stem}.md"
+        out.write_text(doc, encoding="utf-8")
+        print(f"\nDone: {out}")
+        return 0
+    finally:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
