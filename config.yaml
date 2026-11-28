@@ -29,6 +29,7 @@ stt:
   device: auto                 # auto / cuda / cpu
   compute_type: auto           # auto / float16 / int8_float16 / int8
   language: en
+  hotwords: Stella             # words Whisper should expect (helps it hear her name right)
 
 audio:
   sample_rate: 16000

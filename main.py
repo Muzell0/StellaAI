@@ -315,6 +315,12 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
                     go_idle()
                     continue
                 rest = matcher.match(text)
+                if rest == "":  # just "Stella?" during a follow-up: she's listening, not a question
+                    chime("wake")
+                    print(f"You: {text}")
+                    listener.capture(timeout=5.0)
+                    status("listening...")
+                    continue
                 if rest:  # "Hey Stella, ..." again during a follow-up: drop the name
                     text = rest
 

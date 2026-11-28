@@ -92,10 +92,15 @@ class Brain:
 
     def _messages(self, user_text: str) -> list[dict]:
         recent = self.history[-self.history_turns * 2:]
-        # The current time rides along on the newest message only, so the cached prefix
-        # (system prompt + older turns) never changes.
-        now = datetime.now().strftime("%I:%M %p").lstrip("0")
-        latest = {"role": "user", "content": f"{user_text}\n\n[current time: {now}]"}
+        if self.tools is not None and "get_time" in self.tools.tools:
+            # She looks the time up with a tool when asked. Tagging every message with the time
+            # made a small model think every question was about the time.
+            latest = {"role": "user", "content": user_text}
+        else:
+            # No tools: the time rides along on the newest message only, so the cached prefix
+            # (system prompt + older turns) never changes.
+            now = datetime.now().strftime("%I:%M %p").lstrip("0")
+            latest = {"role": "user", "content": f"{user_text}\n\n[current time: {now}]"}
         return [{"role": "system", "content": self._system_prompt()}] + recent + [latest]
 
     # ------------------------------------------------------------------ public

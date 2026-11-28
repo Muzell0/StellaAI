@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -51,7 +52,9 @@ def _name(t: _Timer) -> str:
         "hours": {"type": "number", "description": "Hours, can be 0"},
         "minutes": {"type": "number", "description": "Minutes, can be 0"},
         "seconds": {"type": "number", "description": "Seconds, can be 0"},
-        "label": {"type": "string", "description": "Optional short name, like pizza or laundry"},
+        "label": {"type": "string",
+                  "description": "Only if he gave the timer a name, like pizza or laundry. Otherwise leave it "
+                                 "empty. Never put the length here."},
     },
 )
 def set_timer(ctx, hours: float = 0, minutes: float = 0, seconds: float = 0, label: str = "") -> str:
@@ -62,6 +65,8 @@ def set_timer(ctx, hours: float = 0, minutes: float = 0, seconds: float = 0, lab
     if total > MAX_SECONDS:
         return "error: timers can be at most 24 hours"
     label = (label or "").strip().lower().removesuffix(" timer")
+    if re.search(r"\d|\b(hours?|minutes?|seconds?|mins?|secs?|hrs?)\b", label):
+        label = ""  # the model put the length in the label ("30 seconds"); that's not a name
 
     with _lock:
         tid = _next_id
@@ -115,3 +120,9 @@ def cancel_timer(ctx, which: str = "all") -> str:
     if not hits:
         return f"error: no running timer matches '{which}'"
     return "Cancelled: " + ", ".join(_name(t) for _, t in hits)
+
+
+@tool("get_time", "Get the current time and date. Use whenever he asks what time or what day it is.")
+def get_time(ctx) -> str:
+    now = datetime.now()
+    return now.strftime("It's %I:%M %p on %A, %B %d, %Y.").replace(" 0", " ").replace("It's 0", "It's ")

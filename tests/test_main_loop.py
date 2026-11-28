@@ -100,6 +100,7 @@ def test_full_hands_free_conversation(monkeypatch):
     ev.put(("segment", "pass me the chips"))               # not for her
     ev.put(("segment", "Stella."))                         # name only: chime and listen
     ev.put(("command", "tell me a joke"))
+    ev.put(("command", "Stella?"))                         # just her name in a follow-up: listen, don't answer
     ev.put(("command", "Hey Stella, another one"))         # name again during follow-up gets stripped
     ev.put(("typed", "typed works too"))
     ev.put(("announce", "Your pizza timer is done."))      # a timer finishing between turns
@@ -110,7 +111,8 @@ def test_full_hands_free_conversation(monkeypatch):
     assert brain.heard == ["what time is it?", "tell me a joke", "another one", "typed works too"]
     assert speaker.said[-1] == "Shutting down. Later."
     assert "Your pizza timer is done." in speaker.said
-    assert speaker.chimes == ["sleep", "wake", "wake"]
+    assert speaker.chimes == ["sleep", "wake", "wake", "wake"]
+    assert "Stella?" not in brain.heard
     assert ("capture", 6.0) in lis.calls      # follow-up window after answering
     assert ("capture", 5.0) in lis.calls      # listening after "Stella."
     assert lis.calls[-1] == ("stop",)

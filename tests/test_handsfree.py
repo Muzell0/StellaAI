@@ -172,3 +172,11 @@ def test_chimes_are_short_and_quiet():
         assert 0.2 < len(chime) / 24000 < 0.5
         assert np.abs(chime).max() <= 0.25
         assert abs(chime[0]) < 0.01   # no click at the start
+
+
+def test_whisper_junk_filter():
+    from types import SimpleNamespace as S
+    from stella.stt import keep_segment
+    assert keep_segment(S(no_speech_prob=0.1, avg_logprob=-0.3))       # clear speech
+    assert keep_segment(S(no_speech_prob=0.7, avg_logprob=-0.4))       # quiet but confident
+    assert not keep_segment(S(no_speech_prob=0.8, avg_logprob=-1.4))   # mumble / noise

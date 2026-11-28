@@ -21,7 +21,7 @@ from stella.tools import apps, media, timers  # noqa: E402
 def test_toolbox_schemas_and_groups():
     box = ToolBox({"groups": ["timers"]})
     names = {s["function"]["name"] for s in box.schemas()}
-    assert names == {"set_timer", "list_timers", "cancel_timer"}
+    assert names == {"set_timer", "list_timers", "cancel_timer", "get_time"}
     assert ToolBox({"enabled": False}).schemas() == []
 
 
@@ -179,3 +179,29 @@ def test_brain_runs_tool_and_speaks_result():
         box.run("cancel_timer", {"which": "all"})
     finally:
         srv.shutdown()
+
+
+# ---------- round 4 fixes ----------
+
+def test_timer_label_never_holds_the_length():
+    heard = []
+    box = ToolBox({"groups": ["timers"]}, announce=heard.append)
+    msg = box.run("set_timer", {"seconds": 0.1, "label": "30 seconds"})
+    assert "(" not in msg                      # no "(30 seconds)" label
+    time.sleep(0.3)
+    assert heard == ["Your 0 seconds timer is done."] or heard[0].startswith("Your ")
+    assert "30 seconds timer" not in heard[0]
+
+
+def test_get_time_tool():
+    out = ToolBox({"groups": ["timers"]}).run("get_time", {})
+    assert out.startswith("It's ") and (" AM on " in out or " PM on " in out)
+    assert "It's 0" not in out
+
+
+def test_no_time_tag_when_clock_tool_exists():
+    box = ToolBox({"groups": ["timers"]})
+    brain = Brain({"base_url": "http://127.0.0.1:9/v1", "provider": "ollama"},
+                  {"name": "Stella", "user_name": "Angelo"}, tools=box)
+    msgs = brain._messages("how's my PC doing")
+    assert msgs[-1] == {"role": "user", "content": "how's my PC doing"}
