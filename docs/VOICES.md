@@ -47,6 +47,23 @@ tts:
 
 First start downloads the model (a few hundred MB), so give it a minute. After that it loads in seconds. If anything goes wrong, the voice server's log is `data/voice_server.log`.
 
+**GPU memory (read this on a 12 GB card).** Stella's brain (Qwen 8B, ~6 GB), her ears (Whisper), and Chatterbox all share the GPU. On 12 GB they don't quite fit, and when the GPU overflows, Windows quietly spills into system RAM and *everything* crawls (2 to 3 words a second, 15+ seconds before she speaks). Stella's boot line `[boot] GPU memory: ...` tells you what else is using it. To make room:
+
+1. Close other GPU-heavy apps: KoboldCpp, LM Studio, Medal's instant replay, Wallpaper Engine. Stella names them at boot.
+2. Store Qwen's conversation memory at half size (no real quality loss), then fully quit and reopen Ollama:
+   ```powershell
+   setx OLLAMA_FLASH_ATTENTION 1
+   setx OLLAMA_KV_CACHE_TYPE q8_0
+   ```
+3. Move Whisper to the CPU in `config.local.yaml` (her hearing takes ~1 s instead of ~0.3 s):
+   ```yaml
+   stt:
+     device: cpu
+     compute_type: int8
+   ```
+
+On 16 GB+ cards none of this is needed.
+
 **Settings** (`tts.chatterbox` in config):
 
 | Setting | What it does |

@@ -41,6 +41,16 @@ def gpu_memory_mb() -> tuple[int, int] | None:
         return None
 
 
+def ollama_loaded_mb(base_url: str = "http://127.0.0.1:11434") -> int:
+    """GPU memory Ollama is holding for already-loaded models (Stella's own brain from a recent run)."""
+    try:
+        import httpx
+        r = httpx.get(base_url.rstrip("/").removesuffix("/v1") + "/api/ps", timeout=2.0)
+        return int(sum(m.get("size_vram", 0) for m in r.json().get("models", [])) / (1024 * 1024))
+    except Exception:
+        return 0
+
+
 def running_hogs(names: list[str] | None = None) -> list[str]:
     """Friendly names of GPU-hungry programs that are running right now."""
     if names is None:
@@ -58,14 +68,19 @@ def running_hogs(names: list[str] | None = None) -> list[str]:
     return found
 
 
-def report(say=print, names: list[str] | None = None, mem: tuple[int, int] | None = None) -> None:
+def report(say=print, names: list[str] | None = None, mem: tuple[int, int] | None = None,
+           ollama_mb: int | None = None, base_url: str = "http://127.0.0.1:11434") -> None:
     hogs = running_hogs(names)
     mem = mem if mem is not None else gpu_memory_mb()
     if mem:
         used, total = mem
-        free = total - used
-        line = f"[boot] GPU memory: {used / 1024:.1f} of {total / 1024:.1f} GB already in use before Stella loads"
-        say(line + (" (tight!)" if free < total * 0.6 else ""))
+        # Ollama keeps her brain loaded for a while after the last run. That's hers, not someone else's.
+        mine = ollama_mb if ollama_mb is not None else ollama_loaded_mb(base_url)
+        others = max(0, used - mine)
+        line = f"[boot] GPU memory: {others / 1024:.1f} of {total / 1024:.1f} GB used by other programs"
+        if mine:
+            line += f" (plus {mine / 1024:.1f} GB: her brain, still loaded from last time)"
+        say(line + (" (tight!)" if others > total * 0.25 else ""))
     if hogs:
         say(f"[boot] heads up: {', '.join(hogs)} {'is' if len(hogs) == 1 else 'are'} running and using GPU memory. "
             "Close what you can, or Stella will be slow.")
