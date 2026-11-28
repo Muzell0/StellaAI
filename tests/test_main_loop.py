@@ -118,3 +118,27 @@ def test_full_hands_free_conversation(monkeypatch):
     assert lis.calls[-1] == ("stop",)
     # "pass me the chips" just sends her back to waiting
     assert lis.calls.count(("idle",)) >= 3
+
+
+def test_repeated_line_is_not_spoken_again():
+    import main
+    leg = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
+
+    class Brain:
+        history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": f"January. {leg}"}]
+        last_tool_calls = []
+
+        def stream_reply(self, text):
+            yield "Go to class. "
+            yield leg
+
+    class Spk:
+        on_first_audio = None
+        said = []
+        def say(self, t): self.said.append(t)
+        def wait(self): pass
+
+    spk = Spk()
+    st = main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
+    st.respond("when do classes start", 0.0)
+    assert spk.said == ["Go to class."]

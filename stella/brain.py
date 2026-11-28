@@ -17,7 +17,7 @@ from typing import Iterator
 import httpx
 
 from .config import ROOT
-from .style import StyleTracker, scrub
+from .style import StyleTracker, dedupe_history, drop_repeats, scrub
 from .text import ThinkFilter
 
 MAX_TOOL_ROUNDS = 3
@@ -125,7 +125,7 @@ class Brain:
         # cached part of the conversation (system prompt + older turns) never changes.
         note = self.style.note(recent, user_text) if self.style else ""
         tail = [{"role": "system", "content": note}] if note else []
-        return [{"role": "system", "content": self._system_prompt()}] + recent + tail + [latest]
+        return [{"role": "system", "content": self._system_prompt()}] + dedupe_history(recent) + tail + [latest]
 
     # ------------------------------------------------------------------ public
 
@@ -177,7 +177,9 @@ class Brain:
                     self.on_tool("done", name, args, result)
                 messages.append({"role": "tool", "tool_name": name, "content": result})
 
-        full = scrub("".join(reply).strip())   # she doesn't remember saying assistant-speak either
+        earlier = [m["content"] for m in self.history[-12:] if m.get("role") == "assistant"]
+        # She doesn't remember saying assistant-speak, or a line she already said, either.
+        full = drop_repeats(scrub("".join(reply).strip()), earlier)
         if full:
             self.history.append({"role": "user", "content": user_text})
             self.history.append({"role": "assistant", "content": full})

@@ -82,3 +82,19 @@ def test_examples_teach_tone_not_facts():
     for factual in ("what time", "timer", "weather", "o'clock", "thirty", "minutes", "remind me to"):
         assert factual not in text, factual
     assert not re.search(r"\b(open|play|pause|skip|launch)\s+(my|the|some|spotify|youtube|music|chrome|discord)\b", text)
+
+
+LEG = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
+
+
+def test_stuck_catchphrase_is_caught_three_ways():
+    from stella.style import dedupe_history, drop_repeats, is_repeat, repeated_lines
+    replies = [f"We were talking about your classes. {LEG}", f"January. {LEG}", "Four."]
+    assert repeated_lines(replies) == [LEG]
+    note = StyleTracker("Angelo").note(hist(*replies, user="I meant leg day"))
+    assert "you keep saying" in note and "skipping leg day" in note           # 1. she's told
+    cleaned = dedupe_history(hist(*replies))
+    assert LEG not in cleaned[3]["content"] and cleaned[3]["content"] == "January."  # 2. memory cleaned
+    assert is_repeat("You’re gonna be busy, so don’t let me catch you skipping leg day.", replies)   # 3. not said
+    assert drop_repeats(f"Go get your ass to class. {LEG}", replies) == "Go get your ass to class."
+    assert not is_repeat("Done.", ["Done.", "Done."])                          # short lines are fine to repeat

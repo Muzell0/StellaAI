@@ -39,6 +39,57 @@ def is_assistant_ism(sentence: str) -> bool:
 
 # ---------------------------------------------------------------------------- repetition
 
+def _grams(text: str, n: int = 5) -> set[str]:
+    """Every run of n words, lowercased. Two sentences that share one are basically the same line."""
+    w = re.findall(r"[a-z0-9']+", (text or "").lower().replace("\u2019", "'"))
+    return {" ".join(w[i:i + n]) for i in range(len(w) - n + 1)}
+
+
+def repeated_lines(replies: list[str], n: int = 5) -> list[str]:
+    """Sentences she has said (nearly word for word) in more than one recent reply."""
+    counts: Counter = Counter()
+    for r in replies:
+        counts.update(_grams(r, n))
+    hot = {g for g, c in counts.items() if c >= 2}
+    out: list[str] = []
+    for r in replies:
+        for sent in _SENTENCE.split(r):
+            sent = sent.strip()
+            if sent and _grams(sent, n) & hot and not any(_grams(sent, n) & _grams(o, n) for o in out):
+                out.append(sent)
+    return out
+
+
+def drop_repeats(text: str, earlier: list[str], n: int = 5) -> str:
+    """Remove sentences that mostly repeat something from `earlier`. Short ones ("Done.") never count."""
+    seen: set[str] = set()
+    for e in earlier:
+        seen |= _grams(e, n)
+    if not seen or not text:
+        return text
+    kept = [s for s in _SENTENCE.split(text) if not (_grams(s, n) & seen)]
+    out = " ".join(kept).strip()
+    return out if out else text
+
+
+def is_repeat(sentence: str, earlier: list[str], n: int = 5) -> bool:
+    g = _grams(sentence, n)
+    return bool(g) and any(g & _grams(e, n) for e in earlier)
+
+
+def dedupe_history(history: list[dict]) -> list[dict]:
+    """A copy of the conversation where her replies don't repeat lines she already said, so a stuck
+    catchphrase in memory can't keep teaching her to say it again."""
+    out, said = [], []
+    for m in history:
+        if m.get("role") == "assistant":
+            content = drop_repeats(m["content"], said)
+            said.append(m["content"])
+            out.append({**m, "content": content})
+        else:
+            out.append(m)
+    return out
+
 NICKNAMES = ("boss", "sir", "dude", "bro", "genius", "champ", "kid", "buddy", "pal", "chief", "my guy")
 _WORD = re.compile(r"[a-z']+")
 _STOP = set("""a an and are as at be been but by can could did do does doing don't for from get got had has have
@@ -63,6 +114,10 @@ class StyleTracker:
             return ""
         tips = []
         low = [r.lower() for r in mine]
+
+        stuck = repeated_lines(mine)
+        if stuck:
+            tips.append(f"you keep saying \"{stuck[0]}\"; never say that again, or anything like it")
 
         names = list(NICKNAMES) + ([self.user] if self.user else [])
         used = Counter()

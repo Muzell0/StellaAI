@@ -31,7 +31,7 @@ from stella.knowledge import KnowledgeBase
 from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
-from stella.style import is_assistant_ism, pick_greeting, scrub
+from stella.style import drop_repeats, is_assistant_ism, is_repeat, pick_greeting, scrub
 from stella.tools import ToolBox
 from stella.web import NullBus
 
@@ -138,6 +138,12 @@ class Stella:
                                   bundle_chars=getattr(self.speaker, "bundle_chars", 0))
         print(f"{CYAN}{self.name}:{RESET} ", end="", flush=True)
         reply: list[str] = []
+        # What she said recently: a sentence that's basically a repeat of one of these doesn't get said again.
+        earlier = [m["content"] for m in getattr(self.brain, "history", [])[-12:] if m.get("role") == "assistant"]
+
+        def speakable_line(sentence: str) -> bool:
+            return not is_assistant_ism(sentence) and not is_repeat(sentence, earlier)
+
         try:
             for token in self.brain.stream_reply(user_text):
                 timings.setdefault("token", time.perf_counter())
@@ -145,10 +151,10 @@ class Stella:
                 reply.append(token)
                 self.bus.emit("token", text=token)
                 for sentence in chunker.feed(token):
-                    if not is_assistant_ism(sentence):   # "I'm here to help" never gets said out loud
+                    if speakable_line(sentence):   # no "I'm here to help", no stuck catchphrases
                         self.speaker.say(sentence)
             for sentence in chunker.flush():
-                if not is_assistant_ism(sentence):
+                if speakable_line(sentence):
                     self.speaker.say(sentence)
             print()
         except Exception as e:
@@ -159,7 +165,7 @@ class Stella:
 
         tools = [{"name": n, "args": a or {}, "result": (r or "")[:1500]}
                  for n, a, r in getattr(self.brain, "last_tool_calls", [])]
-        final = scrub("".join(reply).strip())
+        final = drop_repeats(scrub("".join(reply).strip()), earlier)
         self.bus.emit("reply", text=final, tools=tools)
         if self.log is not None and final:
             try:
