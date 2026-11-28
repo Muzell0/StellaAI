@@ -71,3 +71,13 @@ def test_voice_tags():
     assert voice_tags("Fine. *sighs* Okay.", can) == "Fine. [sigh] Okay."
     assert voice_tags("I know. [chuckle] But thanks.", ()) == "I know. But thanks."      # Kokoro would say "chuckle"
     assert voice_tags("A [link] stays", can) == "A [link] stays"
+
+
+def test_examples_teach_tone_not_facts():
+    """A small model copies example answers word for word ("Eleven thirty-one..." when asked the time),
+    so the character bible must never contain anything a tool should answer."""
+    import re
+    text = (Path(__file__).resolve().parent.parent / "prompts" / "stella_examples.md").read_text(encoding="utf-8").lower()
+    assert not re.search(r"\d", text)
+    for factual in ("what time", "timer", "weather", "open ", "play ", "o'clock", "thirty", "minutes"):
+        assert factual not in text, factual

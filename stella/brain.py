@@ -94,8 +94,10 @@ class Brain:
                   .replace("{user_name}", self.user_name)
                   .replace("{today}", today))
         if self.examples:
-            prompt += ("\n\nHow you sound, in a few examples. Match the vibe, the length, and the variety. "
-                       "Never reuse these exact lines, jokes, or wording:\n" + self.examples.replace("{user_name}", self.user_name))
+            prompt += ("\n\nHow you sound, in a few examples. They show your tone only: match the vibe, the "
+                       "length, and the variety, but never reuse these exact lines, jokes, or wording, and never take "
+                       "facts from them. Real information (the time, timers, his notes, anything a tool can answer) "
+                       "always comes from your tools:\n" + self.examples.replace("{user_name}", self.user_name))
         if self.extra_prompt:
             prompt += "\n\n" + self.extra_prompt
         if self.about:
