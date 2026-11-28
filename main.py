@@ -24,7 +24,17 @@ from pathlib import Path
 
 import stella.quiet  # noqa: F401  (must come first: silences harmless library warnings)
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ModuleNotFoundError:
+    venv = Path(__file__).resolve().parent / ".venv" / "Scripts" / "activate"
+    sys.exit(
+        "Stella's packages aren't loaded: this looks like your system Python, not her venv.\n"
+        "Activate it first (your prompt will start with (.venv)), then try again:\n\n"
+        "    .venv\\Scripts\\activate\n"
+        "    python main.py\n"
+        + ("" if venv.exists() else "\n(No .venv folder found here. See the README's setup steps.)\n")
+    )
 
 from stella.brain import Brain, format_stats
 from stella.config import ROOT, ConfigError, load_config
