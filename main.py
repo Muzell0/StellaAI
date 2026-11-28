@@ -485,6 +485,8 @@ def main() -> int:
     name = cfg["assistant"].get("name", "Stella")
     print(f"\n  ==== {name} :: booting ====\n")
 
+    from stella.gpucheck import report as gpu_report
+    gpu_report()   # warns if KoboldCpp, LM Studio, etc. are already eating GPU memory
     print(f"[boot] loading voice ({cfg['tts'].get('engine', 'kokoro')})...")
     speaker = Speaker(cfg["tts"], cfg["audio"])
     if speaker.engine_name not in (cfg["tts"].get("engine", "kokoro"), "none"):
