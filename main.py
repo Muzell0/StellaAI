@@ -131,7 +131,8 @@ class Stella:
         self.speaker.on_first_audio = first_audio
         self.bus.emit("user", text=user_text, via=via)
         self.state("thinking")
-        chunker = SentenceChunker(fast_start=bool(self.cfg["tts"].get("fast_start", True)))
+        chunker = SentenceChunker(fast_start=getattr(self.speaker, "fast_start", True),
+                                  bundle_chars=getattr(self.speaker, "bundle_chars", 0))
         print(f"{CYAN}{self.name}:{RESET} ", end="", flush=True)
         reply: list[str] = []
         try:

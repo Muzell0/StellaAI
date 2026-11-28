@@ -151,3 +151,25 @@ def test_pronunciations():
     assert apply_pronunciations("angelo's NAS is a Zettlab", p) == "[angelo](/ˈanʤəlˌQ/)'s NAS is a Zet lab"
     assert apply_pronunciations("Angelina and angelic stay", p) == "Angelina and angelic stay"   # whole words only
     assert apply_pronunciations("Hi Angelo", p, kokoro=False) == "Hi Angelo"                      # other voices skip phonemes
+
+
+def test_bundling_for_slow_voices():
+    from stella.text import SentenceChunker
+    c = SentenceChunker(fast_start=False, bundle_chars=40)
+    out = []
+    for tok in "Bold, honestly. Dumb, but bold. At least eat first. Then sleep. Seriously though, go to bed tonight. ".split(" "):
+        out += c.feed(tok + " ")
+    out += c.flush()
+    assert out[0] == "Bold, honestly."                       # first full sentence right away, no comma split
+    assert out[1] == "Dumb, but bold. At least eat first. Then sleep."    # short ones bundled
+    assert out[2] == "Seriously though, go to bed tonight."
+    assert "".join(out).replace(" ", "") == "Bold,honestly.Dumb,butbold.Atleasteatfirst.Thensleep.Seriouslythough,gotobedtonight."
+
+
+def test_no_bundling_keeps_old_behavior():
+    from stella.text import SentenceChunker
+    c = SentenceChunker(fast_start=False)
+    out = []
+    for tok in "One. Two. Three.".split(" "):
+        out += c.feed(tok + " ")
+    assert out + c.flush() == ["One.", "Two.", "Three."]

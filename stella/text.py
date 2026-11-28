@@ -88,11 +88,18 @@ class SentenceChunker:
     With fast_start=True, the very first chunk is cut at the first comma (if it's long enough),
     so voice playback starts sooner. Everything after that stays full sentences so the speech
     still sounds natural.
+
+    With bundle_chars (for slower voices like Chatterbox), the first full sentence still goes out
+    right away, but after that short sentences are bundled into chunks of at least that many
+    characters. Every chunk costs a slow voice a fixed startup time and resets its intonation, so
+    fewer, bigger chunks mean no gaps mid-thought.
     """
 
-    def __init__(self, fast_start: bool = False) -> None:
+    def __init__(self, fast_start: bool = False, bundle_chars: int = 0) -> None:
         self.buf = ""
         self.fast_start = fast_start
+        self.bundle = int(bundle_chars or 0)
+        self.pending: list[str] = []
         self.emitted = False
 
     def feed(self, text: str) -> list[str]:
@@ -126,6 +133,17 @@ class SentenceChunker:
                 sentences.append(first)
 
         sentences = [s for s in sentences if s]
+        if self.bundle:
+            out = []
+            for s in sentences:
+                if not self.emitted and not out:      # the first sentence goes out right away
+                    out.append(s)
+                    continue
+                self.pending.append(s)
+                if len(" ".join(self.pending)) >= self.bundle:
+                    out.append(" ".join(self.pending))
+                    self.pending = []
+            sentences = out
         if sentences:
             self.emitted = True
         return sentences
@@ -146,8 +164,8 @@ class SentenceChunker:
         return None
 
     def flush(self) -> list[str]:
-        rest = self.buf.strip()
-        self.buf = ""
+        rest = " ".join(self.pending + ([self.buf.strip()] if self.buf.strip() else [])).strip()
+        self.buf, self.pending = "", []
         if rest:
             self.emitted = True
         return [rest] if rest else []

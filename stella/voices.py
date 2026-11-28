@@ -76,6 +76,7 @@ class KokoroVoice:
 
     name, direct, phonemes = "kokoro", False, True
     tags: frozenset = frozenset()
+    fast = True        # makes a sentence in a blink, so tiny chunks are fine
 
     def __init__(self, cfg: dict) -> None:
         from kokoro import KPipeline
@@ -100,6 +101,7 @@ class Pyttsx3Voice:
     """Built-in Windows voice. Robotic, but needs zero setup. Good for testing."""
 
     name, direct, phonemes = "pyttsx3", True, False
+    fast = True
     sample_rate = 24000
 
     def __init__(self, cfg: dict) -> None:
@@ -122,6 +124,7 @@ class _HTTPVoice:
 
     direct, phonemes = False, False
     tags: frozenset = frozenset()       # sounds it can actually make, like "laugh" (see text.voice_tags)
+    fast = False                        # each chunk has real startup cost: send bigger chunks
     sample_rate = 24000
 
     def __init__(self, timeout: float = 60.0) -> None:

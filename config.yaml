@@ -63,7 +63,8 @@ tts:
     sentence: 0.22             # after . ! ?
     comma: 0.10                # after , ; :
     split: 0.02                # after a mid-sentence fast-start split
-  fast_start: true             # start talking at the first comma instead of waiting for the full first sentence
+  fast_start: auto             # auto: fast voices (Kokoro) start at the first comma; slower ones wait for a full sentence
+  bundle_chars: auto           # auto: slower voices (Chatterbox) bundle short sentences into ~110-char chunks (no mid-sentence gaps)
   kokoro:
     lang_code: b               # b = British English, a = American English
     voice: bf_emma             # British: bf_emma bf_alice bf_isabella bf_lily bm_george bm_daniel bm_lewis bm_fable

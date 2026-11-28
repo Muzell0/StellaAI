@@ -57,6 +57,14 @@ class Speaker:
         self.engine_name = getattr(self.backend, "name", "none")
         self.phonemes = bool(getattr(self.backend, "phonemes", False))
         self.tags = frozenset(getattr(self.backend, "tags", ()) or ())   # e.g. {"laugh", "sigh"} for Chatterbox Turbo
+        # How to cut replies into chunks. Fast voices (Kokoro): split the first sentence at a comma to
+        # start talking sooner. Slower voices (Chatterbox, cloud): whole sentences, short ones bundled,
+        # so there are no gaps while the next chunk is still being made.
+        fast = bool(getattr(self.backend, "fast", True))
+        fs = tts_cfg.get("fast_start", "auto")
+        self.fast_start = fast if fs in ("auto", None) else bool(fs)
+        bc = tts_cfg.get("bundle_chars", "auto")
+        self.bundle_chars = (0 if fast else 110) if bc in ("auto", None) else int(bc)
 
         self.on_first_audio = None  # optional callback, used for latency timing
         self._text_q: queue.Queue[str] = queue.Queue()
