@@ -38,10 +38,12 @@
 - [ ] Web search (online mode, opt-in)
 
 ## Phase 4: Memory + personality
+- [x] Conversation log she can search, and resuming after a restart
+- [x] Save notes to the vault (ask / auto / off), only ever new notes in her own folder
 - [ ] Long-term memory file of facts about the user
 - [x] Search and read personal notes (any number of Obsidian vaults or .md folders, read-only, BM25, live refresh)
 - [ ] Semantic search over notes (embeddings) on top of keyword search
-- [ ] Conversation summaries so Stella remembers past sessions
+- [ ] End-of-session summaries (offer to save tonight's chat as a note)
 - [ ] Tune the personality prompt; maybe fine-tune a model on Stella's style
 
 ## Phase 5: The flex

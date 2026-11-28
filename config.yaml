@@ -83,6 +83,13 @@ knowledge:
   # Put YOUR folders in config.local.yaml (private, never pushed), not here. See config.local.example.yaml.
   sources: []
 
+memory:
+  conversations: true             # keep a private log of your chats (data/conversations, never pushed) and let her search it
+  resume_hours: 6                 # restart within this many hours and she picks up where you left off (0 = always start fresh)
+  vault_saves: ask                # ask = she offers to save things to your vault and waits for a yes
+                                  # auto = she decides herself and tells you. off = she never writes to your vault.
+  vault_folder: Stella            # the ONLY folder she ever writes in (inside your first knowledge source)
+
 web:
   enabled: true                   # Stella's page in your browser (hands-free mode)
   host: 127.0.0.1                 # 127.0.0.1 = this computer only. Don't change unless you know why.

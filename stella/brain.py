@@ -114,6 +114,9 @@ class Brain:
         """
         messages = self._messages(user_text)
         self.last_tool_calls = []
+        if self.tools is not None:            # tools that need to know what he just said (vault saves)
+            self.tools.ctx.last_user_text = user_text
+            self.tools.ctx.turn += 1
         reply: list[str] = []
 
         for _ in range(MAX_TOOL_ROUNDS + 1):

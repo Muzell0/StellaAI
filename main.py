@@ -28,6 +28,7 @@ from dotenv import load_dotenv
 from stella.brain import Brain, format_stats
 from stella.config import ROOT, load_config
 from stella.knowledge import KnowledgeBase
+from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.tools import ToolBox
@@ -39,14 +40,14 @@ EXIT_WORDS = ("goodbye", "bye", "shut down", "shutdown", "power down", "exit", "
 SIGN_OFFS = (
     "Shutting down. Try not to miss me.",
     "Alright, I'm out. Behave.",
-    "Going dark. You know where to find me.",
+    "Going offline. You know where to find me.",
     "Fine. I'll be here when you need me. Obviously.",
     "Logging off. Don't break anything while I'm gone.",
 )
 LATE_SIGN_OFFS = (   # 11 PM to 5 AM
     "Shutting down. Go to bed, {user}.",
     "Night, {user}. Actually sleep this time.",
-    "Going dark. It's late, {user}. Get some sleep.",
+    "It's late, {user}. Get some sleep, goodnight.",
 )
 
 
@@ -84,8 +85,9 @@ def is_exit(text: str, name: str = "") -> bool:
 class Stella:
     """Everything that turns your words into her spoken reply. Shared by every mode."""
 
-    def __init__(self, cfg: dict, brain: Brain, speaker: Speaker, bus=None) -> None:
+    def __init__(self, cfg: dict, brain: Brain, speaker: Speaker, bus=None, log=None) -> None:
         self.cfg = cfg
+        self.log = log                # ConversationLog (None = don't keep a log)
         self.brain = brain
         self.speaker = speaker
         self.bus = bus or NullBus()   # the web page listens here (NullBus = page is off)
@@ -151,6 +153,11 @@ class Stella:
         tools = [{"name": n, "args": a or {}, "result": (r or "")[:1500]}
                  for n, a, r in getattr(self.brain, "last_tool_calls", [])]
         self.bus.emit("reply", text="".join(reply).strip(), tools=tools)
+        if self.log is not None and "".join(reply).strip():
+            try:
+                self.log.add(user_text, "".join(reply), tools)
+            except OSError as e:
+                print(f"[memory] couldn't write the conversation log: {e}")
         self.speaker.wait()
 
         for tool_name, tool_args, result in getattr(self.brain, "last_tool_calls", []):
@@ -474,15 +481,31 @@ def main() -> int:
     speaker = Speaker(cfg["tts"], cfg["audio"])
 
     knowledge = KnowledgeBase(cfg["knowledge"].get("sources"))
+    mcfg = cfg.get("memory", {}) or {}
+    log = None
+    if mcfg.get("conversations", True):
+        log = ConversationLog(ROOT / "data" / "conversations",
+                              user=cfg["assistant"].get("user_name", "You"), name=cfg["assistant"].get("name", "Stella"))
+    writer = None
+    if knowledge and str(mcfg.get("vault_saves", "ask")) != "off":
+        try:
+            writer = VaultWriter(knowledge.sources[0][1], folder=str(mcfg.get("vault_folder", "Stella")))
+        except ValueError as e:
+            print(f"[boot] vault saves off: {e}")
+    memory = Memory(log, writer, str(mcfg.get("vault_saves", "ask")))
     if knowledge:
         knowledge.refresh()
         st_ = knowledge.stats()
-        print(f"[boot] notes: {', '.join(st_['sources'])} ({st_['notes']} notes, read-only)")
-    toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge)
+        print(f"[boot] notes: {', '.join(st_['sources'])} ({st_['notes']} notes; {memory.describe()})")
+    toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge, memory=memory)
     if toolbox.tools:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
     brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
+    if log is not None and float(mcfg.get("resume_hours", 6)) > 0:
+        brain.history = log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, float(mcfg.get("resume_hours", 6)))
+        if brain.history:
+            print(f"[boot] memory: picking up where you left off ({len(brain.history) // 2} recent exchanges)")
     print("[boot] warming up brain (loads the model into VRAM)...")
     t0 = time.perf_counter()
     try:
@@ -505,7 +528,7 @@ def main() -> int:
         def hello() -> dict:
             return {"name": name, "user": cfg["assistant"].get("user_name", ""),
                     "mode": "text" if args.text else "hands-free",
-                    "notes": knowledge.stats() if knowledge else None,
+                    "notes": {**knowledge.stats(), "access": memory.describe()} if knowledge else None,
                     # Obsidian vault name, so the page can open a cited note in Obsidian (one vault only)
                     "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
                              if knowledge and len(knowledge.sources) == 1 else None,
@@ -520,7 +543,7 @@ def main() -> int:
             print(f"[boot] web page couldn't start on port {web.port} ({e}). Change web.port in config.local.yaml.")
             bus, web = None, None
 
-    st = Stella(cfg, brain, speaker, bus=bus)
+    st = Stella(cfg, brain, speaker, bus=bus, log=log)
     toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
     if bus is not None:
         LevelMeter(bus, read_in=lambda: float(getattr(st.mic, "level", 0.0)),

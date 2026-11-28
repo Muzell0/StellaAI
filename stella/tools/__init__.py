@@ -23,7 +23,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-TOOL_MODULES = ["timers", "apps", "system", "media", "notes"]
+TOOL_MODULES = ["timers", "apps", "system", "media", "notes", "memory"]
 
 
 @dataclass
@@ -59,11 +59,14 @@ class ToolContext:
     config: dict = field(default_factory=dict)
     announce: Callable[[str], None] = lambda text: print(f"\n[{text}]")
     knowledge: Optional[Any] = None   # KnowledgeBase for the notes tools (None = no notes connected)
+    memory: Optional[Any] = None      # stella.memory.Memory: past conversations + vault saves
+    last_user_text: str = ""          # what he just said (the vault-save "yes" check reads this)
+    turn: int = 0                     # counts his messages
 
 
 class ToolBox:
     def __init__(self, tools_cfg: dict | None = None, announce: Callable[[str], None] | None = None,
-                 knowledge: Any = None) -> None:
+                 knowledge: Any = None, memory: Any = None) -> None:
         tools_cfg = tools_cfg or {}
         self.enabled = bool(tools_cfg.get("enabled", True))
         groups = set(tools_cfg.get("groups") or TOOL_MODULES)
@@ -72,10 +75,16 @@ class ToolBox:
             groups.add("notes")
         else:
             groups.discard("notes")
+        if memory is not None:
+            groups.add("memory")
+        else:
+            groups.discard("memory")
         for mod in TOOL_MODULES:
             importlib.import_module(f"{__name__}.{mod}")
-        self.tools = {n: t for n, t in _REGISTRY.items() if t.group in groups} if self.enabled else {}
-        self.ctx = ToolContext(config=tools_cfg, knowledge=knowledge)
+        hidden = memory.hidden_tools() if memory is not None else set()
+        self.tools = ({n: t for n, t in _REGISTRY.items() if t.group in groups and n not in hidden}
+                      if self.enabled else {})
+        self.ctx = ToolContext(config=tools_cfg, knowledge=knowledge, memory=memory)
         if announce is not None:
             self.ctx.announce = announce
 

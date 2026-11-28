@@ -306,6 +306,8 @@ const TOOL_LABEL = {
   search_notes: a => `Searched notes: ${a.query || ""}`, read_note: a => `Read: ${a.title || ""}`,
   set_timer: () => "Set a timer", list_timers: () => "Checked timers", cancel_timer: () => "Cancelled a timer",
   get_time: () => "Checked the clock", open_app: a => `Opened ${a.name || a.app || "an app"}`,
+  search_conversations: a => `Remembered: ${a.query || ""}`, save_to_vault: a => `Saved: ${a.title || "a note"}`,
+  confirm_vault_save: () => "Saved to your vault",
   open_website: a => `Opened ${a.url || "a site"}`, web_search: a => `Searched the web: ${a.query || ""}`,
   pc_stats: () => "Checked PC stats", media_control: a => `Media: ${a.action || ""}`,
 };
@@ -396,7 +398,7 @@ function onEvent(e) {
       $("sN").textContent = e.notes ? e.notes.notes : "0";
       $("sT").textContent = (e.tools || []).length;
       $("kBrain").textContent = e.model || "–";
-      $("kNotes").textContent = e.notes ? `${e.notes.sources.join(", ")} (read-only)` : "none";
+      $("kNotes").textContent = e.notes ? `${e.notes.sources.join(", ")} (${e.notes.access || "read-only"})` : "none";
       $("kMode").textContent = e.mode || "–";
       $("msg").placeholder = `Type to ${S.name}…`;
       $("mic").disabled = e.mode === "text";

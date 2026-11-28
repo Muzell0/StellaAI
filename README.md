@@ -118,10 +118,26 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
+| "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
+| "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
+
+### Memory
+
+**She remembers your conversations.** Every exchange is written to `data/conversations/` (a readable `.md` transcript per day). That folder is gitignored, so it stays on your computer. She can search it when you bring up something from before, and if you restart her within a few hours (`memory.resume_hours`), she picks up right where you left off.
+
+**She can save things to your vault.** When you say something worth keeping (a decision, a plan, an idea, or "remember that..."), she can turn it into a tidy note. How much say you get is `memory.vault_saves`:
+
+| Mode | What happens |
+|---|---|
+| `ask` (default) | She offers ("want me to save that?") and saves only if you say yes. The yes is checked in code, and an offer only counts for your very next message. If *you* asked her to save it, she just does. |
+| `auto` | She decides on her own and tells you she saved it. |
+| `off` | She never writes to your vault. |
+
+Notes go in one folder, `memory.vault_folder` (default `Stella/`, inside your first knowledge source), with a `Stella.md` hub note listing everything she's saved. She only ever creates new files there. She can't touch anything else in your vault, and she never overwrites even her own notes.
 
 ### Connect your notes (Obsidian vault, or any folder of .md files)
 
-Stella can search and read your own notes, so she can answer from what *you* saved. It's read-only: she never edits, moves, or deletes anything.
+Stella can search and read your own notes, so she can answer from what *you* saved. She never edits, moves, or deletes any of your notes. The only thing she can ever write is a *new* note inside her own `Stella/` folder (see Memory below), and you can turn that off.
 
 1. Copy `config.local.example.yaml` to **`config.local.yaml`** (same folder as `config.yaml`).
 2. Point it at your folders:
@@ -135,7 +151,7 @@ knowledge:
       path: D:\School\notes
 ```
 
-3. Restart Stella. The boot log says `[boot] notes: My Vault (673 notes, read-only)`.
+3. Restart Stella. The boot log says `[boot] notes: My Vault (673 notes; saves to Stella/, asks first)`.
 
 `config.local.yaml` is gitignored, so your paths (and anything else personal you put there) never get pushed. Any setting from `config.yaml` can be overridden in it. New or edited notes are picked up automatically, no restart needed. The `.obsidian` and `.trash` folders are skipped. On her page, the notes she used show up as orange chips under her answer; click one to open it in Obsidian.
 
@@ -236,7 +252,8 @@ StellaAI/
 │   ├── speak.py            Kokoro TTS + playback pipeline
 │   ├── text.py             sentence chunking, think-tag filter, markdown cleanup
 │   ├── config.py           loads config.yaml + config.local.yaml
-│   ├── knowledge.py        indexes your notes for search (read-only)
+│   ├── knowledge.py        indexes your notes for search
+│   ├── memory.py           conversation log + saving new notes to her vault folder
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
 │   └── tools/              things Stella can DO: timers, apps, system, media, notes
