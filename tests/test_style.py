@@ -98,3 +98,20 @@ def test_stuck_catchphrase_is_caught_three_ways():
     assert is_repeat("You’re gonna be busy, so don’t let me catch you skipping leg day.", replies)   # 3. not said
     assert drop_repeats(f"Go get your ass to class. {LEG}", replies) == "Go get your ass to class."
     assert not is_repeat("Done.", ["Done.", "Done."])                          # short lines are fine to repeat
+
+
+def test_sweep_numbers_people_say_in_pairs():
+    assert speakable("RTX 4080, Ryzen 9 7900, port 8765") == "RTX forty eighty, Ryzen nine seventy-nine hundred, port eighty-seven sixty-five"
+    assert speakable("1,234 notes at 4000 rpm") == "one thousand two hundred thirty-four notes at four thousand rpm"
+    assert speakable("version 1.2.3 on 127.0.0.1") == "version one dot two dot three on one hundred twenty-seven dot zero dot zero dot one"
+
+
+def test_sweep_scrub_keeps_real_questions():
+    assert scrub("Got it. Let me know if you want me to save that to your vault.").endswith("vault.")
+    assert scrub("Sure. Let me know if you need anything else.") == "Sure."
+
+
+def test_sweep_name_needs_three_of_four():
+    t = StyleTracker("Angelo")
+    assert "his name" not in t.note(hist("Angelo, good plan.", "Sure thing, Angelo.", "Fine."))
+    assert "his name" in t.note(hist("Angelo, good plan.", "Sure, Angelo.", "Fine, Angelo.", "Ok."))

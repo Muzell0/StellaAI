@@ -142,3 +142,40 @@ def test_repeated_line_is_not_spoken_again():
     st = main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
     st.respond("when do classes start", 0.0)
     assert spk.said == ["Go to class."]
+
+
+def _stella_with(reply_parts, history, tools_used=()):
+    import main
+
+    class Brain:
+        def __init__(self):
+            self.history = history
+            self.last_tool_calls = []
+
+        def stream_reply(self, text):
+            self.last_tool_calls = list(tools_used)
+            yield from reply_parts
+
+    class Spk:
+        on_first_audio = None
+        def __init__(self): self.said = []
+        def say(self, t): self.said.append(t)
+        def wait(self): pass
+
+    spk = Spk()
+    st = main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
+    return st, spk
+
+
+def test_repeated_tool_confirmation_is_still_said():
+    hist = [{"role": "user", "content": "open spotify"}, {"role": "assistant", "content": "Opening Spotify for you now."}]
+    st, spk = _stella_with(["Opening Spotify for you now."], hist, tools_used=[("open_app", {}, "Opened Spotify.")])
+    st.respond("open spotify again", 0.0)
+    assert spk.said == ["Opening Spotify for you now."]
+
+
+def test_she_never_goes_silent_from_the_repeat_filter():
+    line = "Honestly that plan is still pretty solid to me."
+    st, spk = _stella_with([line], [{"role": "user", "content": "x"}, {"role": "assistant", "content": line}])
+    st.respond("what do you think", 0.0)
+    assert spk.said == [line]

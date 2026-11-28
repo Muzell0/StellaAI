@@ -179,7 +179,9 @@ class Brain:
 
         earlier = [m["content"] for m in self.history[-12:] if m.get("role") == "assistant"]
         # She doesn't remember saying assistant-speak, or a line she already said, either.
-        full = drop_repeats(scrub("".join(reply).strip()), earlier)
+        full = scrub("".join(reply).strip())
+        if not self.last_tool_calls:
+            full = drop_repeats(full, earlier)
         if full:
             self.history.append({"role": "user", "content": user_text})
             self.history.append({"role": "assistant", "content": full})

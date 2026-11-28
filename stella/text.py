@@ -228,7 +228,9 @@ def _ordinal(words: str) -> str:
 
 
 def _year(n: int) -> str:
-    if 2000 <= n <= 2009:
+    """Years and other bare 4-digit numbers, said in pairs: 2026 "twenty twenty-six", RTX 4080
+    "forty eighty", 7900 "seventy-nine hundred". (Amounts with commas, like 1,234, stay full.)"""
+    if 2000 <= n <= 2009 or n % 1000 == 0:
         return num_words(n)
     hi, lo = divmod(n, 100)
     return num_words(hi) + " " + ("hundred" if lo == 0 else ("oh " + _ONES[lo] if lo < 10 else num_words(lo)))
@@ -257,9 +259,10 @@ def speakable(text: str) -> str:
     text = re.sub(r"\$(\d[\d,]*)(?:\.(\d{2}))?\b",
                   lambda m: num_words(int(m.group(1).replace(",", ""))) + " dollars"
                   + (f" and {num_words(int(m.group(2)))} cents" if m.group(2) and int(m.group(2)) else ""), text)
+    text = re.sub(r"\b\d+(?:\.\d+){2,}\b", lambda m: " dot ".join(num_words(int(x)) for x in m.group(0).split(".")), text)
     text = re.sub(r"\b(\d[\d,]*)\.(\d+)\b", _decimal, text)
     text = re.sub(r"\b(\d+)(st|nd|rd|th)\b", lambda m: _ordinal(num_words(int(m.group(1)))), text)
-    text = re.sub(r"(?<![\d,])\b(19\d\d|20\d\d)\b(?!,\d)", lambda m: _year(int(m.group(1))), text)
+    text = re.sub(r"(?<![\d,.])\b([1-9]\d{3})\b(?![,.]\d)", lambda m: _year(int(m.group(1))), text)
     text = re.sub(r"\b\d{1,3}(?:,\d{3})+\b|\b\d+\b", lambda m: num_words(int(m.group(0).replace(",", ""))), text)
     return text
 

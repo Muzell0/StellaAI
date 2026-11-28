@@ -18,7 +18,8 @@ from collections import Counter
 # Whole sentences containing these get dropped from what she says (and from what she remembers saying).
 _ASSISTANT_ISMS = re.compile(
     r"\b(as an ai|i'?m (just )?an ai\b|as a (language model|virtual assistant)|i'?m here to help|"
-    r"i'?m (always )?(happy|glad) to help|i hope (this|that) helps|feel free to|let me know if (you|there'?s)|"
+    r"i'?m (always )?(happy|glad) to help|i hope (this|that) helps|feel free to|"
+    r"let me know if (you need|you have any|there'?s anything|anything else)|"
     r"is there anything else|anything else i can|how can i (help|assist)|i don'?t have (personal )?(opinions|feelings|preferences)|"
     r"i'?m optimi[sz]ed to|i'?m designed to|my purpose is)", re.I)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
@@ -125,7 +126,7 @@ class StyleTracker:
             for n in names:
                 if re.search(rf"\b{re.escape(n)}\b", r):
                     used[n] += 1
-        tired = [n for n, c in used.items() if c >= 2]
+        tired = [n for n, c in used.items() if c >= (3 if n == self.user else 2)]
         if tired:
             shown = ", ".join(f'"{n}"' if n != self.user else "his name" for n in tired)
             tips.append(f"you've called him {shown} a lot lately, so skip it this time (or call him nothing)")

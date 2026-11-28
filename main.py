@@ -141,8 +141,18 @@ class Stella:
         # What she said recently: a sentence that's basically a repeat of one of these doesn't get said again.
         earlier = [m["content"] for m in getattr(self.brain, "history", [])[-12:] if m.get("role") == "assistant"]
 
+        skipped: list[str] = []
+        spoken = [0]
+
         def speakable_line(sentence: str) -> bool:
-            return not is_assistant_ism(sentence) and not is_repeat(sentence, earlier)
+            if is_assistant_ism(sentence):
+                return False
+            # A repeated line is a tic, unless a tool ran this turn ("Opening Spotify" twice is fine).
+            if not getattr(self.brain, "last_tool_calls", None) and is_repeat(sentence, earlier):
+                skipped.append(sentence)
+                return False
+            spoken[0] += 1
+            return True
 
         try:
             for token in self.brain.stream_reply(user_text):
@@ -156,6 +166,9 @@ class Stella:
             for sentence in chunker.flush():
                 if speakable_line(sentence):
                     self.speaker.say(sentence)
+            if not spoken[0]:          # everything was a repeat: better to repeat than to say nothing
+                for sentence in skipped:
+                    self.speaker.say(sentence)
             print()
         except Exception as e:
             print(f"\n[brain] couldn't reach the LLM: {e}")
@@ -165,7 +178,9 @@ class Stella:
 
         tools = [{"name": n, "args": a or {}, "result": (r or "")[:1500]}
                  for n, a, r in getattr(self.brain, "last_tool_calls", [])]
-        final = drop_repeats(scrub("".join(reply).strip()), earlier)
+        final = scrub("".join(reply).strip())
+        if not getattr(self.brain, "last_tool_calls", None):
+            final = drop_repeats(final, earlier)
         self.bus.emit("reply", text=final, tools=tools)
         if self.log is not None and final:
             try:
