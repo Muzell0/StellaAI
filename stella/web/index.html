@@ -525,13 +525,14 @@ const orb = window.orb = (() => {
   };
   // The eye: how open the lids are, and how wide the pupil is, per state
   // Lids rest over the top of the iris (relaxed, a little bored) and never stare.
-  const OPEN  = {offline: 0, booting: .3, idle: .72, ready: .8, listening: 1, hearing: .95, thinking: .86, speaking: .92};
+  const OPEN  = {offline: 0, booting: .3, idle: .8, ready: .86, listening: 1, hearing: .95, thinking: .86, speaking: .92};
   const PUPIL = {offline: .3, booting: .3, idle: .3, ready: .31, listening: .35, hearing: .34, thinking: .28, speaking: .32};
   // The smirk: how lopsided her brows and squint are. Listening evens it out (she's paying attention).
   const SMIRK = {offline: .5, booting: .5, idle: 1, ready: .85, listening: .35, hearing: .4, thinking: .65, speaking: .75};
   const BROW  = {offline: 0, booting: 0, idle: 0, ready: .02, listening: .16, hearing: .12, thinking: .12, speaking: .05};
   const E = {open: 0, gx: 0, gy: 0, tgx: 0, tgy: 0, pupil: .3, swirl: 0, blinkAt: 0, blinkT: -1, winkT: -1,
-             nextLook: 0, zoom: 1, introT: -1, smirk: .5, brow: 0, rollAt: performance.now() + 15000, rollT: -1};
+             nextLook: 0, zoom: 1, introT: -1, smirk: .5, brow: 0, rollAt: performance.now() + 15000, rollT: -1,
+             quirkAt: performance.now() + 6000, quirkT: -1, quirkSide: -1, qL: 0, qR: 0};
 
   let goal = presets.offline.slice(), cur = presets.offline.slice(), mic = 0, voice = 0, lvl = 0;
   let theme = S.theme || "eye";
@@ -600,12 +601,12 @@ vec3 hole(vec2 p){
 // Stella's eyes. Units: 1 = iris radius. l is one eye's local space (+x toward the outer corner).
 // P = (open, squint, brow height, brow arch); side = -1 left eye, +1 right eye.
 vec3 oneEye(vec2 l,vec2 gz,vec4 P,float side){
-  float W=2.3,open=P.x;
+  float W=2.6,open=P.x;
   float t=clamp(l.x/W,-1.,1.),inX=step(abs(l.x),W);
-  float tilt=.16*t;                                              // outer corners lifted: almond, a bit feline
+  float tilt=.13*t;                                              // outer corners lifted: almond, a bit feline
   float sLo=pow(max(1.-t*t,0.),1.15),sUp=pow(max(1.-t*t,0.),.75)*(1.-.12*t);
-  float L=-(.93-P.y)*sLo+tilt-.05;                               // lower lid (squint lifts it)
-  float U=L+open*1.75*sUp;                                       // upper lid closes down onto it
+  float L=-(.84-P.y)*sLo+tilt-.05;                               // lower lid (squint lifts it)
+  float U=L+open*1.52*sUp;                                       // upper lid closes down onto it
   float dU=U-l.y,dL=l.y-L;
   float inside=smoothstep(0.,.04,dU)*smoothstep(0.,.04,dL)*inX;
   // whites, shaded under the upper lid
@@ -635,7 +636,7 @@ vec3 oneEye(vec2 l,vec2 gz,vec4 P,float side){
   float lw=.03+.07*smoothstep(-.3,1.,t);
   float lidU=smoothstep(lw,0.,abs(dU))*inX;
   float lidL=smoothstep(.03,0.,abs(dL))*inX*.5;
-  float cy0=.11;                                                 // where the lids meet at the outer corner
+  float cy0=.08;                                                 // where the lids meet at the outer corner
   float wx=(l.x-W)/(.5*W);
   float wing=step(0.,wx)*step(wx,1.)*smoothstep(.075*(1.-wx)+.012,0.,abs(l.y-(cy0+wx*.38)));
   float lh=-dU,lmax=(.08+.22*smoothstep(-.4,1.,t))*(.3+.7*open);
@@ -644,7 +645,7 @@ vec3 oneEye(vec2 l,vec2 gz,vec4 P,float side){
   float above=-dU;
   vec3 shade=vec3(.45,.22,.62)*.3*smoothstep(0.,.12,above)*smoothstep(1.,.15,above)*smoothstep(W*1.05,W*.3,abs(l.x));
   float bt=l.x/(W*1.1);
-  float by=1.35+P.z+P.w*(1.-(bt-.15)*(bt-.15));
+  float by=1.18+P.z+P.w*(1.-(bt-.15)*(bt-.15));
   float bth=.045+.08*(1.-smoothstep(-.6,1.1,bt));
   float bm=smoothstep(bth,bth*.35,abs(l.y-by))*smoothstep(-1.05,-.9,bt)*smoothstep(1.2,1.05,bt);
   vec3 brow=vec3(.5,.38,.58)*(.55+.45*fbm(vec2(l.x*6.-l.y*3.,l.y*14.)))*bm;
@@ -701,14 +702,14 @@ void main(){
       const top = narrow ? 110 : 0, bottom = narrow ? H * 0.48 : H;
       cy = narrow ? (top + bottom) / 2 + 10 : H * 0.42;
       const avail = narrow ? W : W - chat - left;
-      R = Math.min(avail * 1.1 / 13.4, (bottom - top) * (narrow ? 0.8 : 0.55) / 4.4);
+      R = Math.min(avail * 0.84 / 15, (bottom - top) * (narrow ? 0.8 : 0.5) / 4);
     } else {
       cy = narrow ? H * 0.30 : H * 0.46;
       R = Math.min(narrow ? W : W - chat, H) * (narrow ? 0.06 : 0.075) * (theme === "ascii" ? 1.2 : 1);
     }
     const cap = $("caption");
     cap.style.left = cx + "px";
-    cap.style.top = (cy + R * (isEye() ? 1.9 : 2.6)) + "px";
+    cap.style.top = (cy + R * (isEye() ? 1.7 : 2.6)) + "px";
     if (theme !== "space") {
       dpr = Math.min(devicePixelRatio || 1, 2);
       const fontPx = isEye() ? (W < 600 ? 6 : W < 1100 ? 7 : 8) : (W < 600 ? 7 : W < 1100 ? 8 : 9);
@@ -816,12 +817,26 @@ void main(){
       E.zoom = Math.exp(Math.log(16) * (1 - ez));
       if (u >= 1) { E.introT = -1; E.zoom = 1; }
     }
+    // The smirk: now and then one brow goes up (either side) and the other eye squints a little.
+    // More often while she's talking. Otherwise the brows sit level.
+    const quirky = st === "idle" || st === "ready" || st === "speaking" || st === "thinking";
+    if (quirky && E.quirkT < 0 && now > E.quirkAt && E.rollT < 0) { E.quirkT = 0; E.quirkSide = Math.random() < 0.5 ? -1 : 1; }
+    let q = 0;
+    if (E.quirkT >= 0) {
+      const dur = st === "speaking" ? 1.5 : 2.4;
+      E.quirkT += dt / dur;
+      const u = Math.min(1, E.quirkT);
+      q = u < 0.2 ? u / 0.2 : u > 0.75 ? (1 - u) / 0.25 : 1;
+      q = q * q * (3 - 2 * q);
+      if (u >= 1 || !quirky) { E.quirkT = -1; E.quirkAt = now + (st === "speaking" ? 2500 + Math.random() * 3500 : 7000 + Math.random() * 9000); }
+    }
+    E.qL += ((E.quirkSide < 0 ? q : 0) - E.qL) * Math.min(1, dt * 10);
+    E.qR += ((E.quirkSide > 0 ? q : 0) - E.qR) * Math.min(1, dt * 10);
     const base = (E.zoom > 1.5 ? 1 : Math.min(1.08, E.open + rollOpen)) * blink;
-    const m = E.smirk;
-    // left: raised, arched brow, eye a touch wider. right: flat brow, slight squint. That's the smirk.
+    const m = E.smirk * 0.25;                  // just a hint of asymmetry at rest
     return {
-      L: [base * wink, 0.02, E.brow + m * 0.34, 0.36 + m * 0.14],
-      R: [base * (1 - m * 0.1), m * 0.15, E.brow - m * 0.05, 0.3 - m * 0.04],
+      L: [base * wink * (1 - E.qR * 0.12), 0.02 + E.qR * 0.12, E.brow + m * 0.1 + E.qL * 0.32, 0.32 + E.qL * 0.14],
+      R: [base * (1 - E.qL * 0.12), 0.02 + E.qL * 0.12, E.brow + E.qR * 0.32, 0.32 + E.qR * 0.14],
     };
   }
 
@@ -852,7 +867,7 @@ void main(){
     gl.uniform1f(U.uShape, isEye() ? 1 : 0);
     gl.uniform4f(U.uEyeL, ...eyeP.L);
     gl.uniform4f(U.uEyeR, ...eyeP.R);
-    gl.uniform1f(U.uSep, 3.25);
+    gl.uniform1f(U.uSep, 3.55);
     gl.uniform2f(U.uGaze, E.gx, E.gy);
     gl.uniform1f(U.uPupil, E.pupil);
     gl.uniform1f(U.uZoom, E.zoom);
