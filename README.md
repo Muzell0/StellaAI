@@ -99,7 +99,7 @@ python main.py
 
 - **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk.
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting.
-- **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers, and her eye, drawn entirely in text characters: half-lidded while she waits, wide open with the pupil following your voice while she listens, darting around while she thinks, pulsing while she talks, and shut when she's offline. Her pupil opens onto space. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name. Don't want it? `python main.py --no-web`.
+- **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name. Don't want it? `python main.py --no-web`.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**.
 
