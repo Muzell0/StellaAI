@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='17' rx='15' ry='4' fill='%23ffb36b'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23020206' stroke='%23ffcf8a' stroke-width='1.5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Sora:wght@300;400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Sora:wght@300;400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: late-night, cinematic, a little cocky. Few words, lots of space.
    IDEA: Stella is the black hole at the center of the Event Horizon. Her disk breathes with her state:
@@ -103,6 +103,59 @@ a.tool.note:hover{background:rgba(255,179,107,.16)}
 #toast{position:fixed;left:calc((100vw - var(--panel) - 24px)/2);top:18px;transform:translateX(-50%);z-index:8;padding:9px 16px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:min(420px,80vw);text-align:center}
 #toast.show{opacity:1}
 
+/* ================================================================ ASCII theme
+   The same black hole, rendered small and redrawn as text characters. Terminal chrome: mono type,
+   hard edges, amber phosphor, scanlines. */
+canvas#ascii{position:fixed;inset:0;width:100%;height:100%;display:none}
+body.ascii canvas#gl{display:none}
+body.ascii canvas#ascii{display:block}
+body.ascii{--mono:"JetBrains Mono",Consolas,"Cascadia Mono",monospace;--line:rgba(255,179,107,.28);--glass:rgba(3,3,8,.95);font-family:var(--mono);font-size:14px}
+body.ascii::after{content:"";position:fixed;inset:0;z-index:3;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,transparent 0 2px,rgba(0,0,0,.22) 2px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55))}
+body.ascii .glass{backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0;border-color:var(--line);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 24px rgba(255,140,60,.06)}
+body.ascii #hud,body.ascii #chat{position:fixed}
+body.ascii #hello{font:600 20px/1.3 var(--mono);text-wrap:wrap}
+body.ascii #hello::after{content:"\2588";color:var(--hot);margin-left:4px;animation:blink 1.05s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+body.ascii #date,body.ascii .stats span,body.ascii .kv,body.ascii .timer span{font-family:var(--mono)}
+body.ascii .stats b,body.ascii .timer b{font-family:var(--mono)}
+body.ascii .sec h4{font-family:var(--mono);color:var(--hot);letter-spacing:.1em}
+body.ascii .sec h4::before{content:"// "}
+body.ascii #status i{border-radius:0}
+body.ascii #wakebar{border-radius:0;height:8px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.1) 0 6px,transparent 6px 8px)}
+body.ascii #wakefill{background:repeating-linear-gradient(90deg,var(--cool) 0 6px,transparent 6px 8px)}
+body.ascii #caption h2{font:600 15px/1.4 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--hot)}
+body.ascii #caption h2:not(:empty)::before{content:"[ "}
+body.ascii #caption h2:not(:empty)::after{content:" ]"}
+body.ascii #caption p{font-family:var(--mono);font-size:12px}
+body.ascii #chathead{border-bottom-style:dashed}
+body.ascii #chathead h1{font:600 16px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--hot)}
+body.ascii #chathead h1::before{content:"> "}
+body.ascii #chathead small,body.ascii .empty{font-family:var(--mono)}
+body.ascii .empty h3{font:600 15px/1.4 var(--mono)}
+body.ascii .msg{font-family:var(--mono);font-size:14px;line-height:1.6;animation:none}
+body.ascii .msg.you{align-self:flex-start;background:none;border:0;border-radius:0;padding:0;max-width:96%;color:#cfc9e8}
+body.ascii .msg.you::before{content:"you> ";color:var(--cool)}
+body.ascii .msg.you small{display:inline;margin-left:8px;font-size:11px}
+body.ascii .msg.you small::before{content:"("}body.ascii .msg.you small::after{content:")"}
+body.ascii .msg.her{border-left:0;padding:0;max-width:96%}
+body.ascii .msg.her .who{display:inline;font:600 14px var(--mono);letter-spacing:0;text-transform:lowercase;color:var(--hot);margin:0}
+body.ascii .msg.her .who::after{content:"> "}
+body.ascii .msg.her .txt{display:inline}
+body.ascii .msg.her.say .who{color:var(--cool)}
+body.ascii .dots i{border-radius:0;width:7px;height:12px}
+body.ascii .tool{border-radius:0;border-style:dashed;font-family:var(--mono);background:none}
+body.ascii .tool span::before{content:"["}body.ascii .tool span::after{content:"]"}
+body.ascii .tool.note{border-style:solid;color:var(--hot)}
+body.ascii .tool.note span::before{content:"[["}body.ascii .tool.note span::after{content:"]]"}
+body.ascii #msg{border-radius:0;font-family:var(--mono);font-size:14px;caret-color:var(--hot);caret-shape:block}
+body.ascii .btn{border-radius:0;font-family:var(--mono)}
+body.ascii .btn.hot{background:var(--hot);color:#140a02}
+body.ascii #mic{border-radius:0}
+body.ascii #hints kbd{border-radius:0;font-family:var(--mono)}
+body.ascii #hints span,body.ascii #toast{font-family:var(--mono)}
+.linkish{background:none;border:0;padding:0;cursor:pointer;color:var(--hot);font:inherit;text-decoration:underline dotted}
+
 @media(max-width:860px){
   :root{--panel:calc(100vw - 16px)}
   #hud{left:8px;top:8px;padding:12px 14px 8px;max-height:30vh;width:auto;right:8px}
@@ -118,8 +171,9 @@ a.tool.note:hover{background:rgba(255,179,107,.16)}
 </head>
 <body>
 <canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="ascii" aria-hidden="true"></canvas>
 
-<aside id="hud" class="glass">
+<aside id="hud" class="glass" data-label="SYS">
   <h1 id="hello">Good evening.</h1>
   <p id="date"></p>
   <p id="status" data-s="offline"><i></i><span id="statustxt">Connecting…</span></p>
@@ -139,12 +193,13 @@ a.tool.note:hover{background:rgba(255,179,107,.16)}
     <div class="kv"><span>Brain</span><b id="kBrain">–</b></div>
     <div class="kv"><span>Notes</span><b id="kNotes">none</b></div>
     <div class="kv"><span>Mode</span><b id="kMode">–</b></div>
+    <div class="kv"><span>Theme</span><b><button class="linkish" id="themeBtn" title="Switch theme (T)">ascii</button></b></div>
   </div>
 </aside>
 
 <div id="caption"><h2 id="capt"></h2><p id="capsub"></p></div>
 
-<section id="chat" class="glass" aria-label="Conversation">
+<section id="chat" class="glass" aria-label="Conversation" data-label="LINK">
   <header id="chathead"><h1 id="herName">Stella</h1><small id="conn">offline</small></header>
   <div id="log" aria-live="polite">
     <div class="empty" id="empty"><h3>Nothing said yet.</h3>Talk to her out loud, or type below. Everything she hears and says shows up here.</div>
@@ -163,6 +218,7 @@ a.tool.note:hover{background:rgba(255,179,107,.16)}
   <span><kbd>Shift Enter</kbd>new line</span>
   <span><kbd>Ctrl Space</kbd>talk</span>
   <span><kbd>/</kbd>type</span>
+  <span><kbd>T</kbd>theme</span>
 </div>
 <div id="toast" class="glass" role="status"></div>
 
@@ -310,6 +366,19 @@ function toast(text, ms = 2600) {
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), ms);
 }
 
+// ------------------------------------------------------------------ theme
+// "ascii" (default) or "space". Your pick on this page is remembered; web.theme in config sets the default.
+function savedTheme() { try { return localStorage.getItem("stella-theme"); } catch (e) { return null; } }
+function applyTheme(t, save) {
+  S.theme = t === "space" ? "space" : "ascii";
+  document.body.classList.toggle("ascii", S.theme === "ascii");
+  $("themeBtn").textContent = S.theme;
+  if (save) { try { localStorage.setItem("stella-theme", S.theme); } catch (e) {} }
+  if (window.orb) orb.mode(S.theme);
+}
+$("themeBtn").addEventListener("click", () => applyTheme(S.theme === "ascii" ? "space" : "ascii", true));
+applyTheme(savedTheme() || "ascii");
+
 // ------------------------------------------------------------------ live events
 function onEvent(e) {
   switch (e.type) {
@@ -317,6 +386,7 @@ function onEvent(e) {
       Object.assign(S, {name: e.name || "Stella", user: e.user || "", mode: e.mode, vault: e.vault || null,
                         timers: e.timers || [], hint: e.hint || S.hint});
       document.title = S.name; $("herName").textContent = S.name; greet();
+      if (!savedTheme() && e.theme) applyTheme(e.theme);
       $("sN").textContent = e.notes ? e.notes.notes : "0";
       $("sT").textContent = (e.tools || []).length;
       $("kBrain").textContent = e.model || "–";
@@ -429,11 +499,14 @@ $("mic").addEventListener("click", talk);
 addEventListener("keydown", e => {
   if (e.code === "Space" && e.ctrlKey) { e.preventDefault(); talk(); }
   else if (e.key === "/" && document.activeElement !== msg) { e.preventDefault(); msg.focus(); }
+  else if ((e.key === "t" || e.key === "T") && document.activeElement !== msg && !e.ctrlKey && !e.metaKey && !e.altKey)
+    applyTheme(S.theme === "ascii" ? "space" : "ascii", true);
 });
 
 // ------------------------------------------------------------------ the black hole
-const orb = (() => {
+const orb = window.orb = (() => {
   const cv = $("gl");
+  const tx = $("ascii"), tctx = tx.getContext("2d");
   const gl = cv.getContext("webgl", {antialias: false, premultipliedAlpha: false});
   const presets = {   // spin, brightness, cool (listening glow), heat (disk temperature), pulse source
     offline:   [0.04, 0.32, 0.0, 0.0],
@@ -446,12 +519,15 @@ const orb = (() => {
     speaking:  [0.55, 1.05, 0.0, 0.6],
   };
   let goal = presets.offline.slice(), cur = presets.offline.slice(), mic = 0, voice = 0, lvl = 0;
-  const api = {target(s) { goal = (presets[s] || presets.idle).slice(); }, level(m, v) { mic = m; voice = v; }};
+  let theme = S.theme || "ascii";
+  const api = {target(s) { goal = (presets[s] || presets.idle).slice(); }, level(m, v) { mic = m; voice = v; },
+               mode(t) { theme = t; size(); }};
+  let size = () => {};
   if (!gl) { document.body.classList.add("nogl"); return api; }
 
   const vs = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
   const fs = `precision highp float;
-uniform vec2 uRes,uC;uniform float uR,uT,uE,uSpin,uDim,uCool,uHeat;
+uniform vec2 uRes,uC,uPx;uniform float uR,uT,uE,uSpin,uDim,uCool,uHeat,uStars,uNeb;
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
@@ -469,9 +545,9 @@ float diskTex(vec2 e,float rr,float k){
   float lanes=.55+.45*sin(rr*9.-n*5.);
   return m*(.35+.65*n)*(.7+.3*lanes);}
 void main(){
-  vec2 p=(gl_FragCoord.xy-uC)/uR;float r=length(p);
+  vec2 p=(gl_FragCoord.xy-uC)*uPx/uR;float r=length(p);
   vec2 bg=p*(1.+1.9/(r*r+.04))*.11;                 // background bends around the hole
-  vec3 col=stars(bg+vec2(uT*.0015,0.))+vec3(.05,.025,.09)*fbm(bg*1.3+uT*.004)*1.4+vec3(.02,.03,.06)*fbm(bg*3.-uT*.003);
+  vec3 col=stars(bg+vec2(uT*.0015,0.))*uStars+(vec3(.05,.025,.09)*fbm(bg*1.3+uT*.004)*1.4+vec3(.02,.03,.06)*fbm(bg*3.-uT*.003))*uNeb;
   col*=smoothstep(1.,2.2,r);
   // the far side of the disk, bent up over the top (and under the bottom) of the hole
   float ang=atan(p.y,p.x);
@@ -509,26 +585,87 @@ void main(){
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = {}; for (const n of ["uRes","uC","uR","uT","uE","uSpin","uDim","uCool","uHeat"]) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ["uRes","uC","uPx","uR","uT","uE","uSpin","uDim","uCool","uHeat","uStars","uNeb"]) U[n] = gl.getUniformLocation(prog, n);
 
   let W = 0, H = 0, dpr = 1, cx = 0, cy = 0;
-  function size() {
-    dpr = Math.min(devicePixelRatio || 1, 1.5);
+  // ASCII: one character cell = one rendered pixel. Cell size comes from the font.
+  const RAMP = " .'`^\",:;Il!i~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+  const GLITCH = "01<>/\\|{}[]=+*#";
+  let cw = 8, ch = 15, cols = 0, rows = 0, fontPx = 13, buf = null, starCells = [];
+  size = function () {
     W = innerWidth; H = innerHeight;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    gl.viewport(0, 0, cv.width, cv.height);
     const narrow = W <= 860;
     const chat = narrow ? 0 : Math.min(440, W - 24) + 24;
     cx = narrow ? W / 2 : (W - chat) / 2;
     cy = narrow ? H * 0.30 : H * 0.46;
-    const cap = $("caption");
+    if (theme === "ascii" && W > 1100) cx = (366 + W - chat) / 2;   // the open space between the two panels
     const R = Math.min(narrow ? W : W - chat, H) * (narrow ? 0.06 : 0.075);
-    cap.style.left = cx + "px"; cap.style.top = (cy + R * 2.6) + "px";
+    const cap = $("caption");
+    cap.style.left = cx + "px"; cap.style.top = (cy + R * (theme === "ascii" ? 3.1 : 2.6)) + "px";
     api.R = R;
-  }
+    if (theme === "ascii") {
+      dpr = Math.min(devicePixelRatio || 1, 2);
+      fontPx = W < 600 ? 10 : 12;
+      tx.width = Math.round(W * dpr); tx.height = Math.round(H * dpr);
+      tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      tctx.font = `${fontPx}px "JetBrains Mono", Consolas, monospace`;
+      cw = tctx.measureText("M").width; ch = Math.round(fontPx * 1.18);
+      cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+      cv.width = cols; cv.height = rows;
+      buf = new Uint8Array(cols * rows * 4);
+      // A sparse field of twinkling star characters (the shader's stars are too small at this size).
+      starCells = [];
+      for (let i = 0; i < cols * rows * 0.012; i++)
+        starCells.push([Math.floor(Math.random() * cols), Math.floor(Math.random() * rows), Math.random()]);
+    } else {
+      dpr = Math.min(devicePixelRatio || 1, 1.5);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    gl.viewport(0, 0, cv.width, cv.height);
+  };
   addEventListener("resize", size); size();
+  if (document.fonts) document.fonts.ready.then(size);
 
-  let t = 0, last = performance.now();
+  const colorCache = new Map();
+  function drawAscii(glitch) {
+    gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    tctx.clearRect(0, 0, W, H);
+    tctx.textBaseline = "top";
+    const groups = new Map();
+    const push = (key, x, y, c) => { let g = groups.get(key); if (!g) groups.set(key, g = []); g.push(x, y, c); };
+    for (let row = 0; row < rows; row++) {
+      const src = (rows - 1 - row) * cols * 4;           // WebGL rows go bottom-up
+      for (let col = 0; col < cols; col++) {
+        const i = src + col * 4, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+        const m = Math.max(r, g, b);
+        if (m < 34) continue;
+        const lum = Math.pow((m - 34) / 221, 0.8);
+        let c = RAMP[Math.min(RAMP.length - 1, Math.floor(lum * RAMP.length))];
+        if (c === " ") continue;
+        if (glitch > 0 && Math.random() < glitch * 0.05) c = GLITCH[(Math.random() * GLITCH.length) | 0];
+        const k = 0.42 + 0.58 * lum, q = v => Math.min(7, Math.round(v / m * k * 7));
+        push((q(r) << 6) | (q(g) << 3) | q(b), col * cw, row * ch, c);
+      }
+    }
+    for (const [x, y, p] of starCells) {          // stars only where the sky is empty
+      const i = ((rows - 1 - y) * cols + x) * 4;
+      if (Math.max(buf[i], buf[i + 1], buf[i + 2]) > 30) continue;
+      const tw = 0.5 + 0.5 * Math.sin(t * (0.6 + p * 2) + p * 60);
+      push(tw > 0.85 ? 511 : tw > 0.5 ? 366 : 220, x * cw, y * ch, tw > 0.92 ? "*" : tw > 0.6 ? "+" : tw > 0.3 ? "." : "`");
+    }
+    for (const [key, cells] of groups) {
+      let style = colorCache.get(key);
+      if (!style) {
+        const to = v => Math.round(v / 7 * 255);
+        style = `rgb(${to(key >> 6 & 7)},${to(key >> 3 & 7)},${to(key & 7)})`;
+        colorCache.set(key, style);
+      }
+      tctx.fillStyle = style;
+      for (let j = 0; j < cells.length; j += 3) tctx.fillText(cells[j + 2], cells[j], cells[j + 1]);
+    }
+  }
+
+  let t = 0, last = performance.now(), lastAscii = 0;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     for (let i = 0; i < 4; i++) cur[i] += (goal[i] - cur[i]) * Math.min(1, dt * 2.2);
@@ -536,9 +673,21 @@ void main(){
     lvl += (src - lvl) * Math.min(1, dt * (src > lvl ? 18 : 5));
     mic *= 0.96; voice *= 0.96;               // fade out if level events stop arriving
     t += dt * (reduce ? 0.15 : 1) * (0.4 + cur[0]);
+    const ascii = theme === "ascii";
+    if (ascii && now - lastAscii < 33) { requestAnimationFrame(frame); return; }   // text mode: ~30 fps is plenty
+    lastAscii = now;
     gl.uniform2f(U.uRes, cv.width, cv.height);
-    gl.uniform2f(U.uC, cx * dpr, (H - cy) * dpr);
-    gl.uniform1f(U.uR, api.R * dpr);
+    if (ascii) {
+      gl.uniform2f(U.uC, cx / cw, (H - cy) / ch);
+      gl.uniform2f(U.uPx, 1, ch / cw);
+      gl.uniform1f(U.uR, api.R * 1.2 / cw);
+      gl.uniform1f(U.uStars, 0); gl.uniform1f(U.uNeb, 0);
+    } else {
+      gl.uniform2f(U.uC, cx * dpr, (H - cy) * dpr);
+      gl.uniform2f(U.uPx, 1, 1);
+      gl.uniform1f(U.uR, api.R * dpr);
+      gl.uniform1f(U.uStars, 1); gl.uniform1f(U.uNeb, 1);
+    }
     gl.uniform1f(U.uT, t);
     gl.uniform1f(U.uE, Math.min(1, lvl));
     gl.uniform1f(U.uSpin, 0.9);
@@ -546,11 +695,13 @@ void main(){
     gl.uniform1f(U.uCool, cur[2]);
     gl.uniform1f(U.uHeat, cur[3]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (ascii) drawAscii(reduce ? 0 : Math.max(0, cur[3] - 0.6) * 2.5);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   return api;
 })();
+orb.mode(S.theme);
 setState("offline");
 </script>
 </body>

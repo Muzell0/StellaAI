@@ -130,7 +130,11 @@ def cancel_timer(ctx, which: str = "all") -> str:
     return "Cancelled: " + ", ".join(_name(t) for _, t in hits)
 
 
-@tool("get_time", "Get the current time and date. Use whenever he asks what time or what day it is.")
+@tool("get_time", "Get the current time (and today's date). Use whenever he asks what time or what day it is. "
+                  "If he asked the time, answer with just the time; only mention the date if he asked for it.")
 def get_time(ctx) -> str:
     now = datetime.now()
-    return now.strftime("It's %I:%M %p on %A, %B %d, %Y.").replace(" 0", " ").replace("It's 0", "It's ")
+    clock = now.strftime("%I:%M %p").lstrip("0")
+    date = now.strftime("%A, %B %d, %Y").replace(" 0", " ")
+    # Laid out so the model says the time on its own, and only reads the date out when asked.
+    return f"Time: {clock}. (Date, only if he asked for the day or date: {date}.)"

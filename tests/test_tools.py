@@ -195,8 +195,9 @@ def test_timer_label_never_holds_the_length():
 
 def test_get_time_tool():
     out = ToolBox({"groups": ["timers"]}).run("get_time", {})
-    assert out.startswith("It's ") and (" AM on " in out or " PM on " in out)
-    assert "It's 0" not in out
+    assert out.startswith("Time: ") and (" AM." in out or " PM." in out)
+    assert "Time: 0" not in out
+    assert "only if he asked" in out          # the date is there, but marked as optional
 
 
 def test_no_time_tag_when_clock_tool_exists():
