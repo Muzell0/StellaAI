@@ -18,7 +18,7 @@
 - [x] Hands-free: always-on mic with a wake state machine
 - [x] Name check wake: "Stella, ..." in one breath (Whisper), works with no training
 - [x] openWakeWord support: drop in models/hey_stella.onnx and she switches automatically
-- [ ] **Train the "Hey Stella" model** (docs/WAKE_WORD.md)
+- [x] Train the "Hey Stella" model (v1: recall 0.61 / 1.45 false wakes per hour on synthetic tests; real-voice testing next)
 - [x] Silero VAD instead of energy detection (ignores fans, keyboard, music)
 - [x] Conversation mode: keeps listening for a follow-up after answering
 - [x] Wake and sleep chimes; she never hears herself while talking
