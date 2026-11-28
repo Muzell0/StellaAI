@@ -17,6 +17,8 @@ It talks to the main loop through an events queue:
     ("segment", audio)     name mode: someone said something (might be for her, might not)
     ("command", audio)     what you said after waking her, or a follow-up
     ("timeout", None)      woken (or follow-up window) but you didn't say anything
+    ("near", score)        wake word mode: something scored close to the threshold but not over
+                           (one report per attempt; for tuning wake.threshold)
 """
 
 from __future__ import annotations
@@ -98,10 +100,13 @@ class Segmenter:
 
 class Listener:
     def __init__(self, events: queue.Queue, vad, wake_detector=None, *, wake_threshold: float = 0.5,
-                 vad_threshold: float = 0.5, silence_seconds: float = 0.6, device=None) -> None:
+                 vad_threshold: float = 0.5, silence_seconds: float = 0.6, device=None,
+                 near_threshold: float | None = None) -> None:
         self.events = events
         self.wake = wake_detector              # None = name mode
         self.wake_threshold = wake_threshold
+        self.near_threshold = near_threshold   # report almost-wakes at or above this (None = off)
+        self._near_peak = 0.0
         self.device = device
         self.seg = Segmenter(vad, threshold=vad_threshold, silence_seconds=silence_seconds)
         self.state = WAITING
@@ -185,9 +190,16 @@ class Listener:
                 score = self.wake.feed(frame)
                 if score >= self.wake_threshold:
                     self.wake.reset()
+                    self._near_peak = 0.0
                     self.state = CAPTURE
                     self.seg.reset(timeout=5.0)
                     self.events.put(("wake", score))
+                elif self.near_threshold is not None:
+                    if score >= self.near_threshold:
+                        self._near_peak = max(self._near_peak, score)
+                    elif self._near_peak > 0:          # the attempt ended without waking
+                        self.events.put(("near", self._near_peak))
+                        self._near_peak = 0.0
                 return
 
             result = self.seg.feed(frame)

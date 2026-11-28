@@ -71,6 +71,9 @@ In `config.yaml` under `wake:`:
   (`n_samples` in Cell 20).
 
 Each wake shows its score on screen, like `(wake word 0.83)`, so you can see how sure it was.
+Attempts that came close but didn't wake her show up too, like `(almost woke: 0.38)`. If you
+keep seeing almost-wakes when you really said "Hey Stella", set `threshold` a bit below those
+numbers.
 
 ## Try the system before training
 

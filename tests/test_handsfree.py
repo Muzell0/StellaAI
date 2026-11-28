@@ -180,3 +180,34 @@ def test_whisper_junk_filter():
     assert keep_segment(S(no_speech_prob=0.1, avg_logprob=-0.3))       # clear speech
     assert keep_segment(S(no_speech_prob=0.7, avg_logprob=-0.4))       # quiet but confident
     assert not keep_segment(S(no_speech_prob=0.8, avg_logprob=-1.4))   # mumble / noise
+
+
+class RampWake:
+    """Scores rise to a peak and fall back, like someone saying something wake-word-ish."""
+    name = "hey_stella"
+
+    def __init__(self, scores):
+        self.scores = list(scores)
+
+    def feed(self, frame):
+        return self.scores.pop(0) if self.scores else 0.0
+
+    def reset(self):
+        pass
+
+
+def test_near_miss_reported_once_with_peak():
+    q = queue.Queue()
+    lis = Listener(q, EnergyVAD(0.01), RampWake([0.05, 0.2, 0.38, 0.3, 0.1, 0.0]),
+                   wake_threshold=0.5, near_threshold=0.15)
+    lis.idle()
+    feed(lis, frames(0.3, False))
+    assert drain(q) == [("near", 0.38)]
+
+
+def test_near_misses_off_by_default():
+    q = queue.Queue()
+    lis = Listener(q, EnergyVAD(0.01), RampWake([0.2, 0.38, 0.1]), wake_threshold=0.5)
+    lis.idle()
+    feed(lis, frames(0.2, False))
+    assert drain(q) == []

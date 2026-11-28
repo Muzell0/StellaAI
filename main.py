@@ -216,6 +216,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
     listener = Listener(
         events, vad, detector,
         wake_threshold=float(wcfg.get("threshold", 0.5)),
+        near_threshold=float(wcfg["show_near_misses"]) if wcfg.get("show_near_misses") else None,
         vad_threshold=float((cfg.get("vad", {}) or {}).get("threshold", 0.5)),
         silence_seconds=float(cfg["audio"].get("silence_seconds", 0.6)),
         device=cfg["audio"].get("input_device"),
@@ -282,6 +283,10 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None) -> None:
             if kind == "wake":
                 chime("wake")
                 status(f"(wake word {payload:.2f}) listening...")
+                continue
+
+            if kind == "near":
+                status(f"(almost woke: {payload:.2f}, threshold is {listener.wake_threshold:.2f})")
                 continue
 
             if kind == "timeout":
