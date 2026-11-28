@@ -79,5 +79,6 @@ def test_examples_teach_tone_not_facts():
     import re
     text = (Path(__file__).resolve().parent.parent / "prompts" / "stella_examples.md").read_text(encoding="utf-8").lower()
     assert not re.search(r"\d", text)
-    for factual in ("what time", "timer", "weather", "open ", "play ", "o'clock", "thirty", "minutes"):
+    for factual in ("what time", "timer", "weather", "o'clock", "thirty", "minutes", "remind me to"):
         assert factual not in text, factual
+    assert not re.search(r"\b(open|play|pause|skip|launch)\s+(my|the|some|spotify|youtube|music|chrome|discord)\b", text)
