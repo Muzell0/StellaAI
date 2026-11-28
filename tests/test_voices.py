@@ -130,3 +130,9 @@ def test_broken_engine_falls_back_instead_of_going_silent(monkeypatch, tmp_path)
     assert voices.make_voice({"engine": "none"}, say=msgs.append) is None
     with pytest.raises(ValueError):
         voices._build("banana", {})
+
+
+def test_chatterbox_can_speak_in_a_cloned_voice(fake_server, tmp_path):
+    v = voices.ChatterboxVoice({"port": fake_server})
+    clip = tmp_path / "seed.wav"
+    assert len(v.say_as("in a different voice", str(clip))) > 0

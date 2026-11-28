@@ -3,7 +3,8 @@
 It runs in its OWN venv (.venv-voice), because Chatterbox pins old versions of torch and
 transformers that would break Stella's main venv. Setup: docs/VOICES.md
 
-    POST /v1/audio/speech   {"input": "text", "exaggeration": 0.5, "cfg_weight": 0.5}  -> WAV
+    POST /v1/audio/speech   {"input": "text", "exaggeration": 0.5, "cfg_weight": 0.5,
+                             "voice": "C:/path/clip.wav" (optional, overrides the startup voice)}  -> WAV
     GET  /health            200 once the model is loaded
 
 Run it by hand to test:
@@ -50,15 +51,30 @@ class ChatterboxEngine:
         self.turbo = model == "turbo"
         self.model = Model.from_pretrained(device=device)
         self.sr = int(self.model.sr)
-        if voice:  # clone once, not on every sentence
-            self.model.prepare_conditionals(voice)
+        self.voices = {None: self.model.conds}   # built-in voice, plus any clip we've cloned
+        self.current = None
+        self.default = voice or None
         self.lock = threading.Lock()  # one generation at a time on the GPU
+        if voice:
+            self._use(voice)
 
-    def speak(self, text: str, exaggeration: float, cfg_weight: float, temperature: float) -> np.ndarray:
+    def _use(self, voice: str | None) -> None:
+        """Switch voices. Cloning a clip is slow-ish, so each one is only done once."""
+        if voice not in self.voices:
+            self.model.prepare_conditionals(voice)
+            self.voices[voice] = self.model.conds
+        self.model.conds = self.voices[voice]
+        self.current = voice
+
+    def speak(self, text: str, exaggeration: float, cfg_weight: float, temperature: float,
+              voice: str | None = None) -> np.ndarray:
         kw = {"temperature": temperature}
         if not self.turbo:  # Turbo ignores these and warns about them
             kw.update(exaggeration=exaggeration, cfg_weight=cfg_weight)
         with self.lock:
+            want = voice or self.default
+            if want != self.current:
+                self._use(want)
             wav = self.model.generate(text, **kw)
         if hasattr(wav, "detach"):
             wav = wav.detach().cpu().numpy()
@@ -69,7 +85,8 @@ class FakeEngine:
     """For tests: a short tone, no model needed."""
     sr = 24000
 
-    def speak(self, text, exaggeration, cfg_weight, temperature):
+    def speak(self, text, exaggeration, cfg_weight, temperature, voice=None):
+        self.last_voice = voice
         t = np.arange(int(self.sr * 0.05 * max(1, len(text.split())))) / self.sr
         return (0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
 
@@ -104,7 +121,8 @@ def serve(engine, port: int) -> ThreadingHTTPServer:
                     return self._send(400, b'{"error":"no input"}', "application/json")
                 t0 = time.perf_counter()
                 audio = engine.speak(text, float(req.get("exaggeration", 0.5)),
-                                     float(req.get("cfg_weight", 0.5)), float(req.get("temperature", 0.8)))
+                                     float(req.get("cfg_weight", 0.5)), float(req.get("temperature", 0.8)),
+                                     voice=req.get("voice") or None)
                 print(f"[voice server] {len(text)} chars in {time.perf_counter() - t0:.2f}s", flush=True)
                 self._send(200, to_wav(audio, engine.sr), "audio/wav")
             except Exception as e:

@@ -247,10 +247,18 @@ class ChatterboxVoice(_HTTPVoice):
             time.sleep(0.5)
         raise RuntimeError("the Chatterbox voice server didn't start in time (see data/voice_server.log)")
 
-    def _request(self, text: str):
-        r = self._http.post(f"{self.url}/v1/audio/speech", json={**self.body, "input": text})
+    def _request(self, text: str, voice: str | None = None):
+        body = {**self.body, "input": text}
+        if voice:
+            body["voice"] = str(voice)
+        r = self._http.post(f"{self.url}/v1/audio/speech", json=body)
         r.raise_for_status()
         return decode_wav(r.content)
+
+    def say_as(self, text: str, clip: str) -> np.ndarray | None:
+        """Speak in the voice cloned from `clip` (used by the voice audition script)."""
+        audio, sr = self._request(text, clip)
+        return None if audio is None else self._fit(audio, sr)
 
     def close(self) -> None:
         if self.proc is not None and self.proc.poll() is None:

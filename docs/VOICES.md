@@ -58,6 +58,18 @@ First start downloads the model (a few hundred MB), so give it a minute. After t
 
 Only clone voices you have the right to use (your own, a friend who said yes, a voice you made).
 
+### Picking her voice
+
+Chatterbox copies the **delivery** of the clip, not just the sound: a flat clip gives a flat Stella, a clip with some sass gives her sass. Audition options side by side:
+
+```powershell
+python scripts/voice_audition.py                                  # every Kokoro voice as a seed (free, local)
+python scripts/voice_audition.py --voices af_heart bf_isabella    # just a few
+python scripts/voice_audition.py --clip voices/designed.wav       # your own clip(s)
+```
+
+Each one says two Stella lines (one sassy, one soft). Results are saved in `data/voice_test/audition/`. Ways to get a clip with real attitude: design one with ElevenLabs' Voice Design (describe the voice and delivery, download one sample, done), or have a friend read something sarcastic for 15 seconds (with their OK).
+
 ---
 
 ## ElevenLabs (cloud)
