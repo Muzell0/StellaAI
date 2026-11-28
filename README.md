@@ -191,6 +191,10 @@ tts:
 
 Slashes mean exact phonemes. Handy pieces for the British voices: `a` as in *cat*, `ɛ` as in *bed*, `ə` the lazy "uh", `Q` as in *low*, `ʤ` as in *jam*, `ˈ` before the stressed syllable. American voices use `æ` for *cat* and `O` for *low* instead. If that's too fiddly, a respelling like `An juh low` works with any voice.
 
+### How she talks
+
+Her personality lives in two files you can edit: `prompts/stella_system.md` (who she is, the rules) and `prompts/stella_examples.md` (a dozen example exchanges showing how she sounds when she's sassy, quick, or sincere). The examples teach her voice better than rules do, so if she's drifting, edit those. On top of that, Stella cuts assistant-speak before she says it ("I'm here to help", "feel free to", "as an AI"), notices when she's overusing a nickname, an opener, or a topic you didn't bring up and nudges herself off it, and greets you based on the time of day.
+
 ### Voices
 
 Her voice engine is swappable: Kokoro (default, instant), Chatterbox (local, more human, can clone a voice), ElevenLabs (cloud), or any OpenAI-style voice server. One line in config. Setup and a side-by-side bake-off script: [docs/VOICES.md](docs/VOICES.md). The Kokoro voices:
@@ -253,6 +257,7 @@ StellaAI/
 ├── config.yaml             all settings (shared defaults)
 ├── config.local.yaml       YOUR settings and note folders (gitignored; start from config.local.example.yaml)
 ├── prompts/stella_system.md   Stella's personality
+├── prompts/stella_examples.md example exchanges: how she sounds (edit these to tune her voice)
 ├── prompts/about_me.md     private notes about you (gitignored; start from about_me.example.md)
 ├── models/                 wake word model goes here (hey_stella.onnx)
 ├── stella/

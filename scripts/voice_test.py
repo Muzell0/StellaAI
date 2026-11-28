@@ -24,16 +24,17 @@ from dotenv import load_dotenv  # noqa: E402
 
 from stella.config import load_config  # noqa: E402
 from stella.speak import apply_pronunciations  # noqa: E402
-from stella.text import clean_for_speech  # noqa: E402
+from stella.text import clean_for_speech, speakable, voice_tags  # noqa: E402
 from stella.voices import ENGINES, _build, encode_wav  # noqa: E402
 
 LINES = [
     "Stella online.",
-    "It's eleven thirty one. You're gonna be up all night, aren't you?",
+    "It's 11:31 PM. You're gonna be up all night, aren't you?",
     "Oh, leg day, huh? That's way better. Still, I'll be watching you.",
     "Wait, seriously? You want to buy another SSD? You have three.",
     "Hey. That sounds rough. Do you want to talk about it, or should I just keep you company?",
-    "Your GPU is sitting at forty one degrees and basically asleep. Go play something.",
+    "Your GPU is sitting at 41°C and basically asleep. Go play something.",
+    "You're the best? I know. [chuckle] But thanks.",
     "It's late, {user}. Get some sleep, goodnight.",
 ]
 
@@ -76,7 +77,11 @@ def main() -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
         times, rtfs = [], []
         for i, line in enumerate(lines, 1):
-            text = apply_pronunciations(clean_for_speech(line), pronounce, kokoro=getattr(voice, "phonemes", False))
+            # Same prep Stella's Speaker does: sound tags, markdown, numbers, pronunciations.
+            text = clean_for_speech(voice_tags(line, getattr(voice, "tags", ())))
+            if not getattr(voice, "phonemes", False):
+                text = speakable(text)
+            text = apply_pronunciations(text, pronounce, kokoro=getattr(voice, "phonemes", False))
             t1 = time.perf_counter()
             audio = voice.synth(text)
             dt = time.perf_counter() - t1

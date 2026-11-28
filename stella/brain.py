@@ -17,6 +17,7 @@ from typing import Iterator
 import httpx
 
 from .config import ROOT
+from .style import StyleTracker, scrub
 from .text import ThinkFilter
 
 MAX_TOOL_ROUNDS = 3
@@ -61,6 +62,14 @@ class Brain:
             about_file = ROOT / about_file
         self.about = clean_pasted(about_file.read_text(encoding="utf-8")).strip() if about_file.exists() else ""
 
+        # Her character bible: example exchanges showing how she sounds (editable, optional).
+        ex_file = Path(assistant_cfg.get("examples_file", "prompts/stella_examples.md"))
+        if not ex_file.is_absolute():
+            ex_file = ROOT / ex_file
+        self.examples = clean_pasted(ex_file.read_text(encoding="utf-8")).strip() if ex_file.exists() else ""
+        self.extra_prompt = ""      # added by main, e.g. what her voice can do ([laugh], [sigh])
+        self.style = StyleTracker(self.user_name) if llm_cfg.get("style_notes", True) else None
+
         self.tools = tools if (tools is not None and getattr(tools, "tools", None)) else None
         self.last_tool_calls: list[tuple[str, dict, str]] = []
         self._tool_calls: list[dict] = []
@@ -84,6 +93,11 @@ class Brain:
                   .replace("{name}", self.name)
                   .replace("{user_name}", self.user_name)
                   .replace("{today}", today))
+        if self.examples:
+            prompt += ("\n\nHow you sound, in a few examples. Match the vibe, the length, and the variety. "
+                       "Never reuse these exact lines, jokes, or wording:\n" + self.examples.replace("{user_name}", self.user_name))
+        if self.extra_prompt:
+            prompt += "\n\n" + self.extra_prompt
         if self.about:
             prompt += (f"\n\nWhat you know about {self.user_name} (use it naturally when it's relevant, "
                        f"never recite it back like a list):\n{self.about}")
@@ -102,7 +116,11 @@ class Brain:
             # (system prompt + older turns) never changes.
             now = datetime.now().strftime("%I:%M %p").lstrip("0")
             latest = {"role": "user", "content": f"{user_text}\n\n[current time: {now}]"}
-        return [{"role": "system", "content": self._system_prompt()}] + recent + [latest]
+        # A per-reply note about what she's been overusing goes right before his message, so the
+        # cached part of the conversation (system prompt + older turns) never changes.
+        note = self.style.note(recent, user_text) if self.style else ""
+        tail = [{"role": "system", "content": note}] if note else []
+        return [{"role": "system", "content": self._system_prompt()}] + recent + tail + [latest]
 
     # ------------------------------------------------------------------ public
 
@@ -154,7 +172,7 @@ class Brain:
                     self.on_tool("done", name, args, result)
                 messages.append({"role": "tool", "tool_name": name, "content": result})
 
-        full = "".join(reply).strip()
+        full = scrub("".join(reply).strip())   # she doesn't remember saying assistant-speak either
         if full:
             self.history.append({"role": "user", "content": user_text})
             self.history.append({"role": "assistant", "content": full})

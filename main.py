@@ -31,6 +31,7 @@ from stella.knowledge import KnowledgeBase
 from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
+from stella.style import is_assistant_ism, pick_greeting, scrub
 from stella.tools import ToolBox
 from stella.web import NullBus
 
@@ -140,9 +141,11 @@ class Stella:
                 reply.append(token)
                 self.bus.emit("token", text=token)
                 for sentence in chunker.feed(token):
-                    self.speaker.say(sentence)
+                    if not is_assistant_ism(sentence):   # "I'm here to help" never gets said out loud
+                        self.speaker.say(sentence)
             for sentence in chunker.flush():
-                self.speaker.say(sentence)
+                if not is_assistant_ism(sentence):
+                    self.speaker.say(sentence)
             print()
         except Exception as e:
             print(f"\n[brain] couldn't reach the LLM: {e}")
@@ -152,10 +155,11 @@ class Stella:
 
         tools = [{"name": n, "args": a or {}, "result": (r or "")[:1500]}
                  for n, a, r in getattr(self.brain, "last_tool_calls", [])]
-        self.bus.emit("reply", text="".join(reply).strip(), tools=tools)
-        if self.log is not None and "".join(reply).strip():
+        final = scrub("".join(reply).strip())
+        self.bus.emit("reply", text=final, tools=tools)
+        if self.log is not None and final:
             try:
-                self.log.add(user_text, "".join(reply), tools)
+                self.log.add(user_text, final, tools)
             except OSError as e:
                 print(f"[memory] couldn't write the conversation log: {e}")
         self.speaker.wait()
@@ -504,6 +508,11 @@ def main() -> int:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
     brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
+    if speaker.tags:   # her voice can actually laugh or sigh (Chatterbox Turbo)
+        sounds = ", ".join(f"[{t}]" for t in sorted(speaker.tags))
+        brain.extra_prompt = (f"Your voice can make a few real sounds: write {sounds} inline where a person "
+                              "would actually make that sound. Use them rarely (most replies have none, never "
+                              "more than one), and never when things are serious.")
     if log is not None and float(mcfg.get("resume_hours", 6)) > 0:
         brain.history = log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, float(mcfg.get("resume_hours", 6)))
         if brain.history:
@@ -569,7 +578,12 @@ def main() -> int:
         if wcfg.get("open_browser", True):
             import webbrowser
             threading.Timer(0.3, lambda: webbrowser.open(web.url)).start()
-    speaker.say(f"{name} online.")
+    user = str(cfg["assistant"].get("user_name", "") or "")
+    hello_line = pick_greeting(user, time.localtime().tm_hour, resumed=bool(brain.history))
+    print(f"{CYAN}{name}:{RESET} {hello_line}")
+    if bus is not None:
+        bus.emit("announce", text=hello_line)
+    speaker.say(hello_line)
     speaker.wait()
 
     if args.text:

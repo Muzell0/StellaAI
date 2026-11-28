@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT))
 import stella.quiet  # noqa: E402,F401
 
 from stella.config import load_config  # noqa: E402
+from stella.text import voice_tags  # noqa: E402
 from stella.voices import ChatterboxVoice, KokoroVoice, encode_wav  # noqa: E402
 
 # Kokoro's female English voices (a = American, b = British).
@@ -46,7 +47,7 @@ SEED_TEXT = ("Okay, so here's the thing. I'm not saying you're wrong. I'm just s
              "I'll be right here when it blows up, with snacks.")
 
 LINES = [
-    "Oh, leg day, huh? That's way better. Still, I'll be watching you.",
+    "Oh, leg day, huh? [chuckle] That's way better. Still, I'll be watching you.",
     "Hey. That sounds rough. Do you want to talk about it, or should I just keep you company?",
 ]
 
@@ -119,6 +120,7 @@ def main() -> int:
             t0 = time.perf_counter()
             parts = []
             for line in LINES:
+                line = voice_tags(line, voice.tags)
                 audio = voice.synth(line) if path is None else voice.say_as(line, str(path))
                 if audio is not None:
                     parts += [audio, gap]

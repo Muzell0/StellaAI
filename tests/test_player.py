@@ -100,3 +100,21 @@ def test_speaker_trims_and_adds_natural_pauses(monkeypatch):
     silence_between = loud[gaps[0] + 1] - loud[gaps[0]] - 1
     assert silence_between == 40  # 20 ms trailing keep + 20 ms leading keep, nothing else
     assert first_start == 20       # no 100 ms Kokoro lead-in, no lead_in padding
+
+
+def test_speaker_prepares_text_for_each_voice(monkeypatch):
+    said = []
+
+    class TagVoice:
+        name, direct, phonemes, sample_rate = "chatterbox", True, False, 24000
+        tags = frozenset({"laugh", "sigh"})
+
+        def speak(self, text):
+            said.append(text)
+
+    monkeypatch.setattr(voices, "_build", lambda engine, cfg: TagVoice())
+    s = speak.Speaker({"engine": "chatterbox"}, {})
+    assert s.tags == {"laugh", "sigh"}
+    s.say("It's 11:31 PM. *laughs* Go to bed.")
+    s.wait()
+    assert said == ["It's eleven thirty-one PM. [laugh] Go to bed."]

@@ -13,7 +13,7 @@ import threading
 
 import numpy as np
 
-from .text import clean_for_speech
+from .text import clean_for_speech, speakable, voice_tags
 from .voices import make_voice
 
 
@@ -56,6 +56,7 @@ class Speaker:
         self.backend = make_voice(tts_cfg)   # falls back to Kokoro if the chosen engine can't start
         self.engine_name = getattr(self.backend, "name", "none")
         self.phonemes = bool(getattr(self.backend, "phonemes", False))
+        self.tags = frozenset(getattr(self.backend, "tags", ()) or ())   # e.g. {"laugh", "sigh"} for Chatterbox Turbo
 
         self.on_first_audio = None  # optional callback, used for latency timing
         self._text_q: queue.Queue[str] = queue.Queue()
@@ -72,7 +73,10 @@ class Speaker:
             threading.Thread(target=self._synth_worker, daemon=True).start()
 
     def say(self, text: str) -> None:
+        text = voice_tags(text, self.tags)     # [chuckle] for voices that can, gone for the rest
         text = clean_for_speech(text)
+        if text and not self.phonemes:
+            text = speakable(text)             # "11:31 PM" -> "eleven thirty-one PM" (Kokoro does this itself)
         if text and self.pronounce:
             text = apply_pronunciations(text, self.pronounce, kokoro=self.phonemes)
         if text and self.backend is not None:

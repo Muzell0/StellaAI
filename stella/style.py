@@ -1,0 +1,119 @@
+"""Keeping Stella sounding like a person, not an assistant.
+
+Ideas from Huw Prosser's JARVIS build diaries:
+- His newest JARVIS answers like a generic assistant ("While I don't have personal opinions, I'm
+  optimized to... feel free to share. I'm here to help."). scrub() cuts those sentences out.
+- "MK 0.5 is online and saying sir too much!" A rule in the prompt isn't enough, so StyleTracker
+  watches her recent replies and tells her, per reply, what she's been overusing (what she calls
+  him, how she opens, a topic she keeps dragging back in).
+- "Welcome home, sir." Boot greetings that know the time of day.
+"""
+
+from __future__ import annotations
+
+import random
+import re
+from collections import Counter
+
+# Whole sentences containing these get dropped from what she says (and from what she remembers saying).
+_ASSISTANT_ISMS = re.compile(
+    r"\b(as an ai|i'?m (just )?an ai\b|as a (language model|virtual assistant)|i'?m here to help|"
+    r"i'?m (always )?(happy|glad) to help|i hope (this|that) helps|feel free to|let me know if (you|there'?s)|"
+    r"is there anything else|anything else i can|how can i (help|assist)|i don'?t have (personal )?(opinions|feelings|preferences)|"
+    r"i'?m optimi[sz]ed to|i'?m designed to|my purpose is)", re.I)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def scrub(text: str) -> str:
+    """Drop assistant-speak sentences. If that would leave nothing, keep the original."""
+    if not text or not _ASSISTANT_ISMS.search(text):
+        return text
+    kept = [s for s in _SENTENCE.split(text) if not _ASSISTANT_ISMS.search(s)]
+    out = " ".join(kept).strip()
+    return out if out else text
+
+
+def is_assistant_ism(sentence: str) -> bool:
+    return bool(_ASSISTANT_ISMS.search(sentence or ""))
+
+
+# ---------------------------------------------------------------------------- repetition
+
+NICKNAMES = ("boss", "sir", "dude", "bro", "genius", "champ", "kid", "buddy", "pal", "chief", "my guy")
+_WORD = re.compile(r"[a-z']+")
+_STOP = set("""a an and are as at be been but by can could did do does doing don't for from get got had has have
+he her here hers him his how i i'd i'll i'm i've if in into is isn't it it's its just like me more most my no not
+now of off oh ok okay on one or our out over really right said say so some still sure than that that's the their
+them then there these they this those though to too up us very was we well were what what's when where which while
+who why will with would yeah yes you you'd you'll you're you've your yours actually gonna wanna gotta lol hey
+something thing things time back go going know let make need see think want way good bad""".split())
+
+
+class StyleTracker:
+    """Reads her recent replies and writes a one-line note about what to avoid this time."""
+
+    def __init__(self, user_name: str = "", window: int = 4) -> None:
+        self.user = (user_name or "").lower()
+        self.window = window
+
+    def note(self, history: list[dict], user_text: str = "") -> str:
+        mine = [m["content"] for m in history if m.get("role") == "assistant"][-self.window:]
+        his = " ".join(m["content"] for m in history if m.get("role") == "user")[-2000:] + " " + user_text
+        if len(mine) < 2:
+            return ""
+        tips = []
+        low = [r.lower() for r in mine]
+
+        names = list(NICKNAMES) + ([self.user] if self.user else [])
+        used = Counter()
+        for r in low:
+            for n in names:
+                if re.search(rf"\b{re.escape(n)}\b", r):
+                    used[n] += 1
+        tired = [n for n, c in used.items() if c >= 2]
+        if tired:
+            shown = ", ".join(f'"{n}"' if n != self.user else "his name" for n in tired)
+            tips.append(f"you've called him {shown} a lot lately, so skip it this time (or call him nothing)")
+
+        # Her verbal tics: opening reply after reply with the same word ("Oh, ...", "Well, ...").
+        plain = {"i", "i'm", "it", "it's", "the", "a", "you", "you're", "that", "that's", "this", "your", "my"}
+        openers = Counter(_WORD.findall(r)[0] for r in low if _WORD.findall(r))
+        same = [o for o, c in openers.most_common() if c >= 2 and o not in plain]
+        if same:
+            tips.append(f"don't open with \"{same[0].capitalize()}\" again; start differently")
+
+        his_words = set(_WORD.findall(his.lower()))
+        topics = Counter()
+        for r in low:
+            for w in set(_WORD.findall(r)):
+                if len(w) >= 3 and w not in _STOP and w not in his_words and w not in names:
+                    topics[w] += 1
+        dragged = [w for w, c in topics.most_common(3) if c >= 2]
+        if dragged:
+            tips.append(f"he hasn't brought up \"{dragged[0]}\", so leave it alone")
+
+        return ("Style note for this reply: " + "; ".join(tips) + ".") if tips else ""
+
+
+# ---------------------------------------------------------------------------- greetings
+
+GREETINGS = {
+    "morning": ("Morning, {user}. I'm up.", "Good morning. Systems are up, coffee's your problem.",
+                "Morning. I'm online, try to look alive."),
+    "afternoon": ("Afternoon, {user}. I'm online.", "I'm up. What are we doing today?",
+                  "Online. What's the plan, {user}?"),
+    "evening": ("Evening, {user}. Online and ready.", "Good evening. All systems up. Try not to break anything.",
+                "I'm up. What are we getting into tonight?"),
+    "late": ("Up late again, {user}? Fine. I'm online.", "Online. It's late, you know that, right?",
+             "I'm up. Shouldn't you be asleep?"),
+}
+RESUMED = ("Back already? I'm up.", "Miss me? I'm online.", "And we're back. Where were we?")
+
+
+def pick_greeting(user: str, hour: int, resumed: bool = False, rng=random) -> str:
+    if resumed:
+        return rng.choice(RESUMED)
+    part = ("late" if hour >= 23 or hour < 5 else "morning" if hour < 12 else
+            "afternoon" if hour < 17 else "evening")
+    lines = [g for g in GREETINGS[part] if user or "{user}" not in g]
+    return rng.choice(lines).format(user=user).replace(", .", ".")

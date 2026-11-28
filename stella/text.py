@@ -170,3 +170,94 @@ def clean_for_speech(text: str) -> str:
     for pattern, repl in _MD_PATTERNS:
         text = pattern.sub(repl, text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+# ---------------------------------------------------------------------------- numbers, out loud
+# Kokoro reads numbers well on its own. Other voices (Chatterbox, ElevenLabs...) get them spelled
+# out first so "11:31 PM" comes out as "eleven thirty-one PM", not "eleven colon thirty one".
+
+_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+         "sixteen seventeen eighteen nineteen").split()
+_TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def num_words(n: int) -> str:
+    if n < 0:
+        return "minus " + num_words(-n)
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        return _TENS[n // 10] + ("" if n % 10 == 0 else "-" + _ONES[n % 10])
+    if n < 1000:
+        rest = n % 100
+        return _ONES[n // 100] + " hundred" + ("" if rest == 0 else " " + num_words(rest))
+    for size, name in ((10**9, "billion"), (10**6, "million"), (1000, "thousand")):
+        if n >= size:
+            rest = n % size
+            return num_words(n // size) + f" {name}" + ("" if rest == 0 else " " + num_words(rest))
+    return str(n)
+
+
+def _ordinal(words: str) -> str:
+    head, _, last = words.rpartition(" ")
+    special = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth",
+               "nine": "ninth", "twelve": "twelfth"}
+    if "-" in last:
+        a, b = last.rsplit("-", 1)
+        return (head + " " if head else "") + a + "-" + _ordinal(b)
+    last = special.get(last) or (last[:-1] + "ieth" if last.endswith("y") else last + "th")
+    return (head + " " if head else "") + last
+
+
+def _year(n: int) -> str:
+    if 2000 <= n <= 2009:
+        return num_words(n)
+    hi, lo = divmod(n, 100)
+    return num_words(hi) + " " + ("hundred" if lo == 0 else ("oh " + _ONES[lo] if lo < 10 else num_words(lo)))
+
+
+def _clock(m: re.Match) -> str:
+    h, mm, ampm = int(m.group(1)), int(m.group(2)), (m.group(3) or "")
+    ampm = re.sub(r"[.\s]", "", ampm).upper()
+    ends = bool(m.group(4)) and re.match(r"\s*($|[A-Z\"'\[(*])", m.string[m.end():]) is not None
+    tail = (f" {ampm}" if ampm else "") + ("." if ends else "")   # keep a sentence-ending period only
+    if mm == 0:
+        return f"{num_words(h)}{tail}" if ampm else f"{num_words(h)} o'clock"
+    return f"{num_words(h)} {'oh ' + _ONES[mm] if mm < 10 else num_words(mm)}{tail}"
+
+
+def _decimal(m: re.Match) -> str:
+    whole, frac = m.group(1).replace(",", ""), m.group(2)
+    return num_words(int(whole)) + " point " + " ".join(_ONES[int(d)] for d in frac)
+
+
+def speakable(text: str) -> str:
+    text = re.sub(r"\b(\d{1,2}):(\d{2})(\s*[AaPp]\.?\s?[Mm])?(\.)?(?!\d)", _clock, text)
+    text = re.sub(r"(\d)\s?°\s?([CF])\b", lambda m: m.group(1) + (" degrees celsius" if m.group(2) == "C" else " degrees"), text)
+    text = re.sub(r"(\d)\s?°", r"\1 degrees", text)
+    text = re.sub(r"(\d)\s?%", r"\1 percent", text)
+    text = re.sub(r"\$(\d[\d,]*)(?:\.(\d{2}))?\b",
+                  lambda m: num_words(int(m.group(1).replace(",", ""))) + " dollars"
+                  + (f" and {num_words(int(m.group(2)))} cents" if m.group(2) and int(m.group(2)) else ""), text)
+    text = re.sub(r"\b(\d[\d,]*)\.(\d+)\b", _decimal, text)
+    text = re.sub(r"\b(\d+)(st|nd|rd|th)\b", lambda m: _ordinal(num_words(int(m.group(1)))), text)
+    text = re.sub(r"(?<![\d,])\b(19\d\d|20\d\d)\b(?!,\d)", lambda m: _year(int(m.group(1))), text)
+    text = re.sub(r"\b\d{1,3}(?:,\d{3})+\b|\b\d+\b", lambda m: num_words(int(m.group(0).replace(",", ""))), text)
+    return text
+
+
+# ---------------------------------------------------------------------------- laughs and sighs
+# Chatterbox Turbo can actually laugh, chuckle, sigh, or gasp from tags like [chuckle]. Other voices
+# would read the word out loud, so for them the tags are removed.
+
+VOICE_TAGS = ("laugh", "chuckle", "sigh", "gasp")
+_TAG_FORMS = re.compile(r"[\[(*]\s*(laugh|laughs|laughing|chuckle|chuckles|chuckling|sigh|sighs|sighing|gasp|gasps)\s*[\])*]", re.I)
+
+
+def voice_tags(text: str, supported=()) -> str:
+    """Normalize [laughs] / *chuckles* / (sigh) to [laugh] etc. if the voice can do it, else drop them."""
+    def fix(m: re.Match) -> str:
+        word = m.group(1).lower()
+        tag = next(t for t in VOICE_TAGS if word.startswith(t))
+        return f"[{tag}]" if tag in supported else ""
+    return re.sub(r"\s{2,}", " ", _TAG_FORMS.sub(fix, text)).strip()

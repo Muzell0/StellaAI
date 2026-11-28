@@ -75,6 +75,7 @@ class KokoroVoice:
     """Kokoro: an 82M-parameter TTS model that sounds great and runs fast locally."""
 
     name, direct, phonemes = "kokoro", False, True
+    tags: frozenset = frozenset()
 
     def __init__(self, cfg: dict) -> None:
         from kokoro import KPipeline
@@ -120,6 +121,7 @@ class _HTTPVoice:
     """Shared bits for voices that live behind an HTTP API."""
 
     direct, phonemes = False, False
+    tags: frozenset = frozenset()       # sounds it can actually make, like "laugh" (see text.voice_tags)
     sample_rate = 24000
 
     def __init__(self, timeout: float = 60.0) -> None:
@@ -208,6 +210,8 @@ class ChatterboxVoice(_HTTPVoice):
                      "cfg_weight": float(cfg.get("cfg_weight", 0.5)),
                      "temperature": float(cfg.get("temperature", 0.8))}
         self.proc = None
+        # Turbo can laugh, chuckle, sigh, and gasp from tags in the text. The standard model can't.
+        self.tags = frozenset(("laugh", "chuckle", "sigh", "gasp")) if str(cfg.get("model", "turbo")) == "turbo" else frozenset()
         if not self._alive():
             self._start_server(cfg)
         self._probe()
