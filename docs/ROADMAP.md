@@ -45,7 +45,7 @@
 - [ ] Tune the personality prompt; maybe fine-tune a model on Stella's style
 
 ## Phase 5: The flex
-- [x] Her web page: live chat, type or tap to talk, tool and note chips, timers, wake word meter, and a WebGL black hole that reacts to her state and voice
+- [x] Her web page: live chat, type or tap to talk, tool and note chips, timers, wake word meter, and her text-drawn eye (blinks, darting looks, pupil follows voice, pull-back intro) plus ASCII and space black hole themes
 - [ ] Phone access over Tailscale
 - [ ] Clap detection (Iron Man 2 style)
 - [ ] Smart home control (Home Assistant / smart plugs)

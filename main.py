@@ -481,7 +481,7 @@ def main() -> int:
                     "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
                              if knowledge and len(knowledge.sources) == 1 else None,
                     "tools": list(toolbox.tools), "timers": active_timers(),
-                    "model": cfg["llm"].get("model"), "theme": wcfg.get("theme", "ascii")}
+                    "model": cfg["llm"].get("model"), "theme": wcfg.get("theme", "eye")}
 
         web = WebServer(wcfg, bus, inbox, hello=hello, timers=active_timers)
         try:

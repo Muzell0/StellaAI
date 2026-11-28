@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='17' rx='15' ry='4' fill='%23ffb36b'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23020206' stroke='%23ffcf8a' stroke-width='1.5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Sora:wght@300;400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Sora:wght@300;400;600&family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE: late-night, cinematic, a little cocky. Few words, lots of space.
    IDEA: Stella is the black hole at the center of the Event Horizon. Her disk breathes with her state:
@@ -369,15 +369,18 @@ function toast(text, ms = 2600) {
 // ------------------------------------------------------------------ theme
 // "ascii" (default) or "space". Your pick on this page is remembered; web.theme in config sets the default.
 function savedTheme() { try { return localStorage.getItem("stella-theme"); } catch (e) { return null; } }
+const THEMES = ["eye", "ascii", "space"];
+function nextTheme() { return THEMES[(THEMES.indexOf(S.theme) + 1) % THEMES.length]; }
 function applyTheme(t, save) {
-  S.theme = t === "space" ? "space" : "ascii";
-  document.body.classList.toggle("ascii", S.theme === "ascii");
+  const was = S.theme;
+  S.theme = THEMES.includes(t) ? t : "eye";
+  document.body.classList.toggle("ascii", S.theme !== "space");
   $("themeBtn").textContent = S.theme;
   if (save) { try { localStorage.setItem("stella-theme", S.theme); } catch (e) {} }
-  if (window.orb) orb.mode(S.theme);
+  if (window.orb) { orb.mode(S.theme); if (S.theme === "eye" && was && was !== "eye") orb.intro(); }
 }
-$("themeBtn").addEventListener("click", () => applyTheme(S.theme === "ascii" ? "space" : "ascii", true));
-applyTheme(savedTheme() || "ascii");
+$("themeBtn").addEventListener("click", () => applyTheme(nextTheme(), true));
+applyTheme(savedTheme() || "eye");
 
 // ------------------------------------------------------------------ live events
 function onEvent(e) {
@@ -400,6 +403,7 @@ function onEvent(e) {
       if (e.partial) { S.current = thinkingBubble(); onEvent({type: "token", text: e.partial}); }
       renderTimers(); scrollDown(true);
       setState(e.state || "idle");
+      if (!S.introDone && S.theme === "eye") { S.introDone = true; orb.intro(); }
       break;
     }
     case "mode": S.hint = e.hint || ""; if (S.state === "idle") setState("idle"); break;
@@ -447,7 +451,7 @@ function onEvent(e) {
       break;
     }
     case "level": orb.level(e.mic || 0, e.voice || 0); break;
-    case "wake": wake(e.score, "wake"); break;
+    case "wake": wake(e.score, "wake"); orb.wake(); break;
     case "near": S.wakeThreshold = e.threshold || S.wakeThreshold; wake(e.score, "near"); break;
   }
 }
@@ -500,7 +504,7 @@ addEventListener("keydown", e => {
   if (e.code === "Space" && e.ctrlKey) { e.preventDefault(); talk(); }
   else if (e.key === "/" && document.activeElement !== msg) { e.preventDefault(); msg.focus(); }
   else if ((e.key === "t" || e.key === "T") && document.activeElement !== msg && !e.ctrlKey && !e.metaKey && !e.altKey)
-    applyTheme(S.theme === "ascii" ? "space" : "ascii", true);
+    applyTheme(nextTheme(), true);
 });
 
 // ------------------------------------------------------------------ the black hole
@@ -508,7 +512,8 @@ const orb = window.orb = (() => {
   const cv = $("gl");
   const tx = $("ascii"), tctx = tx.getContext("2d");
   const gl = cv.getContext("webgl", {antialias: false, premultipliedAlpha: false});
-  const presets = {   // spin, brightness, cool (listening glow), heat (disk temperature), pulse source
+  // Black hole look per state: spin, brightness, cool (listening glow), heat (disk temperature)
+  const presets = {
     offline:   [0.04, 0.32, 0.0, 0.0],
     booting:   [0.20, 0.60, 0.0, 0.2],
     idle:      [0.22, 0.78, 0.0, 0.0],
@@ -518,16 +523,27 @@ const orb = window.orb = (() => {
     thinking:  [1.45, 1.05, 0.0, 0.9],
     speaking:  [0.55, 1.05, 0.0, 0.6],
   };
+  // The eye: how open the lids are, and how wide the pupil is, per state
+  const OPEN  = {offline: 0, booting: .15, idle: .42, ready: .6, listening: 1, hearing: .92, thinking: .82, speaking: .95};
+  const PUPIL = {offline: .30, booting: .30, idle: .36, ready: .38, listening: .50, hearing: .46, thinking: .29, speaking: .42};
+  const E = {open: 0, gx: 0, gy: 0, tgx: 0, tgy: 0, pupil: .3, swirl: 0, blinkAt: 0, blinkT: -1, nextLook: 0, zoom: 1, introT: -1};
+
   let goal = presets.offline.slice(), cur = presets.offline.slice(), mic = 0, voice = 0, lvl = 0;
-  let theme = S.theme || "ascii";
-  const api = {target(s) { goal = (presets[s] || presets.idle).slice(); }, level(m, v) { mic = m; voice = v; },
-               mode(t) { theme = t; size(); }};
+  let theme = S.theme || "eye";
+  const api = {
+    target(s) { goal = (presets[s] || presets.idle).slice(); },
+    level(m, v) { mic = m; voice = v; },
+    mode(t) { theme = t; size(); },
+    wake() { E.blinkT = 0; E.nextLook = 0; },                 // a quick blink, then eyes on you
+    intro() { if (!reduce) { E.introT = 0; E.zoom = 16; } },   // pull back out of the pupil
+  };
   let size = () => {};
   if (!gl) { document.body.classList.add("nogl"); return api; }
 
   const vs = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
   const fs = `precision highp float;
-uniform vec2 uRes,uC,uPx;uniform float uR,uT,uE,uSpin,uDim,uCool,uHeat,uStars,uNeb;
+uniform vec2 uRes,uC,uPx,uGaze;
+uniform float uR,uT,uE,uSpin,uDim,uCool,uHeat,uStars,uNeb,uShape,uOpen,uPupil,uZoom,uSwirl;
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
@@ -538,39 +554,91 @@ vec3 stars(vec2 uv){vec3 c=vec3(0.);
     if(r>.93){vec2 o=vec2(h21(id+3.1),h21(id+8.7))-.5;float d=length(f-o*.7);float tw=.65+.35*sin(uT*(.7+r*2.)+r*50.);
       vec3 tint=mix(vec3(.75,.8,1.),vec3(1.,.85,.7),h21(id+1.7));c+=tint*smoothstep(.09,0.,d)*tw*(l==0?1.2:l==1?.7:.45);}}
   return c;}
+vec3 sparkle(vec2 uv,float keep){            // stars with little cross flares, like the reference
+  vec2 id=floor(uv),f=fract(uv)-.5;float r=h21(id);if(r<keep)return vec3(0.);
+  vec2 d=f-(vec2(h21(id+3.1),h21(id+8.7))-.5)*.6;float tw=.55+.45*sin(uT*(1.+r*3.)+r*40.);
+  float core=smoothstep(.13,0.,length(d));
+  float fl=(smoothstep(.05,0.,abs(d.x))*smoothstep(.5,0.,abs(d.y))+smoothstep(.05,0.,abs(d.y))*smoothstep(.5,0.,abs(d.x)))*step(.5,fract(r*7.));
+  return vec3(.92,.94,1.)*(core+fl*.7)*tw;}
 float diskTex(vec2 e,float rr,float k){
   float m=smoothstep(1.55,1.95,rr)*smoothstep(5.2,2.4,rr);
   float a=atan(e.y,e.x)-uT*uSpin*(2.4/rr)*k;
   float n=fbm(vec2(cos(a),sin(a))*2.6+vec2(rr*1.7,0.));
   float lanes=.55+.45*sin(rr*9.-n*5.);
   return m*(.35+.65*n)*(.7+.3*lanes);}
-void main(){
-  vec2 p=(gl_FragCoord.xy-uC)*uPx/uR;float r=length(p);
-  vec2 bg=p*(1.+1.9/(r*r+.04))*.11;                 // background bends around the hole
+
+vec3 hole(vec2 p){
+  float r=length(p);
+  vec2 bg=p*(1.+1.9/(r*r+.04))*.11;
   vec3 col=stars(bg+vec2(uT*.0015,0.))*uStars+(vec3(.05,.025,.09)*fbm(bg*1.3+uT*.004)*1.4+vec3(.02,.03,.06)*fbm(bg*3.-uT*.003))*uNeb;
   col*=smoothstep(1.,2.2,r);
-  // the far side of the disk, bent up over the top (and under the bottom) of the hole
   float ang=atan(p.y,p.x);
   float band=smoothstep(1.02,1.22,r)*smoothstep(2.6,1.35,r);
   float hn=fbm(vec2(cos(ang-uT*uSpin*.8),sin(ang-uT*uSpin*.8))*2.4+r*2.5);
   float top=.45+.55*smoothstep(-.6,.8,p.y/max(r,.001));
   vec3 halo=heat(clamp(.95-(r-1.15)*.55+.1*uHeat,0.,1.))*band*top*(.45+.75*hn)*(1.+.45*(-p.x/max(r,.001)));
-  // photon ring
   float pr=exp(-pow((r-1.07)*24.,2.));
   vec3 ringc=mix(vec3(1.,.83,.62),vec3(.68,.8,1.),uCool);
   vec3 c=col+halo*1.05+ringc*pr*(1.0+2.2*uE);
-  float hole=smoothstep(1.0,.965,r);
-  c*=1.-hole;
-  // the near side of the disk, crossing in front of the hole
+  float hl=smoothstep(1.0,.965,r);
+  c*=1.-hl;
   float incl=.21;vec2 e=vec2(p.x,p.y/incl);float re=length(e);
   float d=diskTex(e,re,1.);
   float dop=1.+.6*(-p.x/max(re,.001));
   vec3 dc=heat(clamp(1.9/re+.15*uHeat-.1,0.,1.))*d*dop;
-  float front=p.y<0.?1.:1.-hole;
-  c+=dc*front*(1.+.9*uE);
-  // listening glow: a cool breath of light around the horizon
+  c+=dc*(p.y<0.?1.:1.-hl)*(1.+.9*uE);
   c+=vec3(.55,.72,1.)*uCool*(.10+.35*uE)*exp(-pow((r-1.3)*2.2,2.));
   c+=vec3(1.,.5,.18)*.045*exp(-r*.55)*(1.+uE);
+  return c;}
+
+// Stella's eye. Units: 1 = iris radius. Her pupil opens onto space: stars and a little pink world.
+vec3 eye(vec2 p0){
+  vec2 p=p0/uZoom;
+  float W=2.7;
+  float ax=clamp(abs(p.x)/W,0.,1.),sh=pow(1.-ax*ax,.9);
+  float up=(1.6*uOpen+.02)*sh,lo=-(1.25*uOpen+.02)*sh;
+  float dU=up-p.y,dL=p.y-lo;
+  float inside=smoothstep(0.,.05,dU)*smoothstep(0.,.05,dL)*step(abs(p.x),W);
+  // around the eye: warm hatching that fades out, the lid line, distant stars
+  float far=length(p*vec2(.62,1.05));
+  vec3 skin=vec3(.42,.2,.09)*(.25+.75*fbm(p*vec2(2.2,5.)+vec2(0.,uT*.03)))*smoothstep(4.,2.4,far)*.3;
+  float lid=exp(-pow(min(abs(dU),abs(dL))*9.,2.))*step(abs(p.x),W*1.02)*(.55+.45*fbm(vec2(p.x*9.,uT*.2)));
+  vec3 outside=skin+vec3(1.,.62,.32)*lid*1.1+sparkle(p0*1.4,.985)*.45*smoothstep(3.,5.,far);
+  // white of the eye, shaded toward the lids and corners, a few veins
+  float edge=min(dU,dL);
+  vec3 sc=vec3(.95,.92,.9)*(.3+.7*smoothstep(0.,.6,edge));
+  float veins=smoothstep(.66,.78,fbm(p*vec2(3.5,6.)+3.))*smoothstep(1.1,2.4,length(p-uGaze));
+  sc=mix(sc,vec3(.9,.3,.28),veins*.4);
+  sc*=.5+.5*smoothstep(W,W*.45,abs(p.x));
+  // iris: amber fibers that swirl while she thinks
+  vec2 q=p-uGaze;float r=length(q),a=atan(q.y,q.x);
+  vec2 dir=vec2(cos(a+uSwirl),sin(a+uSwirl));
+  float fib=fbm(dir*7.+vec2(r*.9,0.)),fib2=nz(dir*22.+vec2(r*2.,0.));
+  vec3 ir=mix(vec3(1.,.8,.32),vec3(.86,.36,.07),smoothstep(.25,.95,r));
+  ir*=.4+.8*fib+.25*fib2;
+  float pr=uPupil;
+  ir+=vec3(1.,.75,.35)*.35*exp(-pow((r-pr-.12)*9.,2.));
+  ir*=1.-.75*smoothstep(.82,1.,r);
+  ir*=.8+.45*uE;
+  float irisM=smoothstep(1.01,.97,r);
+  // pupil: a window into space
+  float pupM=smoothstep(pr+.025,pr-.015,r);
+  vec2 s=q/pr*pow(uZoom,.62);
+  vec3 pup=sparkle(s*4.2+vec2(uT*.05,0.),.9)*.95;
+  float pl=length(s-vec2(.06,-.04));
+  vec3 planet=vec3(.95,.3,.62)*(.55+.45*sin(s.y*34.+uT*.6))*(1.-.55*smoothstep(.0,.3,pl))*smoothstep(.31,.28,pl);
+  pup+=planet+vec3(.7,.2,.5)*.18*exp(-pl*6.);
+  vec3 ring=vec3(1.,.6,.25)*exp(-pow((r-pr)*38.,2.))*(.7+1.2*uE);
+  float glint=exp(-length(q-vec2(-.38,.42))*11.)*1.3+exp(-length(q-vec2(.3,-.3))*22.)*.45;
+  vec3 e=mix(sc,ir,irisM);
+  e=mix(e,pup,pupM)+ring*irisM+vec3(1.)*glint*irisM*(1.-pupM*.6);
+  e*=.55+.45*smoothstep(0.,.35,dU);
+  e+=vec3(.55,.72,1.)*uCool*.14*exp(-pow((r-1.05)*5.,2.));
+  return mix(outside,e,inside);}
+
+void main(){
+  vec2 p=(gl_FragCoord.xy-uC)*uPx/uR;
+  vec3 c=uShape>.5?eye(p):hole(p);
   c=1.-exp(-c*1.35);
   vec2 sc=gl_FragCoord.xy/uRes-.5;c*=1.-.5*dot(sc,sc);
   gl_FragColor=vec4(c*uDim,1.);}`;
@@ -585,37 +653,46 @@ void main(){
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = {}; for (const n of ["uRes","uC","uPx","uR","uT","uE","uSpin","uDim","uCool","uHeat","uStars","uNeb"]) U[n] = gl.getUniformLocation(prog, n);
+  const U = {};
+  for (const n of ["uRes","uC","uPx","uGaze","uR","uT","uE","uSpin","uDim","uCool","uHeat","uStars","uNeb","uShape","uOpen","uPupil","uZoom","uSwirl"])
+    U[n] = gl.getUniformLocation(prog, n);
 
-  let W = 0, H = 0, dpr = 1, cx = 0, cy = 0;
-  // ASCII: one character cell = one rendered pixel. Cell size comes from the font.
+  let W = 0, H = 0, dpr = 1, cx = 0, cy = 0, R = 60;
+  // Text mode: each character cell is one rendered pixel, colored by what's under it.
   const RAMP = " .'`^\",:;Il!i~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
   const GLITCH = "01<>/\\|{}[]=+*#";
-  let cw = 8, ch = 15, cols = 0, rows = 0, fontPx = 13, buf = null, starCells = [];
+  let cw = 6, ch = 11, cols = 0, rows = 0, buf = null, starCells = [];
+  const isEye = () => theme === "eye";
   size = function () {
     W = innerWidth; H = innerHeight;
     const narrow = W <= 860;
     const chat = narrow ? 0 : Math.min(440, W - 24) + 24;
-    cx = narrow ? W / 2 : (W - chat) / 2;
-    cy = narrow ? H * 0.30 : H * 0.46;
-    if (theme === "ascii" && W > 1100) cx = (366 + W - chat) / 2;   // the open space between the two panels
-    const R = Math.min(narrow ? W : W - chat, H) * (narrow ? 0.06 : 0.075);
+    const left = theme !== "space" && W > 1100 ? 366 : 0;        // text themes center between the panels
+    cx = narrow ? W / 2 : (left + W - chat) / 2;
+    if (isEye()) {
+      const top = narrow ? 120 : 0, bottom = narrow ? H * 0.48 : H;
+      cy = narrow ? (top + bottom) / 2 : H * 0.44;
+      const avail = narrow ? W : W - chat - left;
+      R = Math.min(avail * 0.92 / 5.4, (bottom - top) * (narrow ? 0.85 : 0.62) / 3.2);
+    } else {
+      cy = narrow ? H * 0.30 : H * 0.46;
+      R = Math.min(narrow ? W : W - chat, H) * (narrow ? 0.06 : 0.075) * (theme === "ascii" ? 1.2 : 1);
+    }
     const cap = $("caption");
-    cap.style.left = cx + "px"; cap.style.top = (cy + R * (theme === "ascii" ? 3.1 : 2.6)) + "px";
-    api.R = R;
-    if (theme === "ascii") {
+    cap.style.left = cx + "px";
+    cap.style.top = (cy + R * (isEye() ? (narrow ? 1.3 : 1.75) : 2.6)) + "px";
+    if (theme !== "space") {
       dpr = Math.min(devicePixelRatio || 1, 2);
-      fontPx = W < 600 ? 10 : 12;
+      const fontPx = W < 600 ? 7 : W < 1100 ? 8 : 9;
       tx.width = Math.round(W * dpr); tx.height = Math.round(H * dpr);
       tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      tctx.font = `${fontPx}px "JetBrains Mono", Consolas, monospace`;
-      cw = tctx.measureText("M").width; ch = Math.round(fontPx * 1.18);
+      tctx.font = `800 ${fontPx}px "JetBrains Mono", Consolas, monospace`;
+      cw = tctx.measureText("M").width; ch = Math.round(fontPx * 1.16);
       cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
       cv.width = cols; cv.height = rows;
       buf = new Uint8Array(cols * rows * 4);
-      // A sparse field of twinkling star characters (the shader's stars are too small at this size).
       starCells = [];
-      for (let i = 0; i < cols * rows * 0.012; i++)
+      for (let i = 0; i < cols * rows * 0.006; i++)
         starCells.push([Math.floor(Math.random() * cols), Math.floor(Math.random() * rows), Math.random()]);
     } else {
       dpr = Math.min(devicePixelRatio || 1, 1.5);
@@ -627,31 +704,33 @@ void main(){
   if (document.fonts) document.fonts.ready.then(size);
 
   const colorCache = new Map();
-  function drawAscii(glitch) {
+  function drawText(glitch) {
     gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     tctx.clearRect(0, 0, W, H);
     tctx.textBaseline = "top";
     const groups = new Map();
     const push = (key, x, y, c) => { let g = groups.get(key); if (!g) groups.set(key, g = []); g.push(x, y, c); };
+    const FLOOR = 26;
     for (let row = 0; row < rows; row++) {
       const src = (rows - 1 - row) * cols * 4;           // WebGL rows go bottom-up
       for (let col = 0; col < cols; col++) {
         const i = src + col * 4, r = buf[i], g = buf[i + 1], b = buf[i + 2];
         const m = Math.max(r, g, b);
-        if (m < 34) continue;
-        const lum = Math.pow((m - 34) / 221, 0.8);
-        let c = RAMP[Math.min(RAMP.length - 1, Math.floor(lum * RAMP.length))];
-        if (c === " ") continue;
+        if (m < FLOOR) continue;
+        const lum = Math.pow((m - FLOOR) / (255 - FLOOR), 0.6);
+        let c = RAMP[1 + Math.min(RAMP.length - 2, Math.floor(lum * (RAMP.length - 1)))];
         if (glitch > 0 && Math.random() < glitch * 0.05) c = GLITCH[(Math.random() * GLITCH.length) | 0];
-        const k = 0.42 + 0.58 * lum, q = v => Math.min(7, Math.round(v / m * k * 7));
+        // Color does most of the work (like the refs): full hue, brightness from the picture.
+        const k = 0.3 + 0.75 * lum, q = v => Math.min(7, Math.round(v / m * k * 7));
         push((q(r) << 6) | (q(g) << 3) | q(b), col * cw, row * ch, c);
       }
     }
-    for (const [x, y, p] of starCells) {          // stars only where the sky is empty
+    for (const [x, y, p] of starCells) {          // a few twinkling stars where the sky is empty
       const i = ((rows - 1 - y) * cols + x) * 4;
-      if (Math.max(buf[i], buf[i + 1], buf[i + 2]) > 30) continue;
+      if (Math.max(buf[i], buf[i + 1], buf[i + 2]) >= FLOOR) continue;
       const tw = 0.5 + 0.5 * Math.sin(t * (0.6 + p * 2) + p * 60);
-      push(tw > 0.85 ? 511 : tw > 0.5 ? 366 : 220, x * cw, y * ch, tw > 0.92 ? "*" : tw > 0.6 ? "+" : tw > 0.3 ? "." : "`");
+      if (tw < 0.25) continue;
+      push(tw > 0.85 ? 511 : tw > 0.5 ? 366 : 219, x * cw, y * ch, tw > 0.92 ? "*" : tw > 0.6 ? "+" : ".");
     }
     for (const [key, cells] of groups) {
       let style = colorCache.get(key);
@@ -665,7 +744,45 @@ void main(){
     }
   }
 
-  let t = 0, last = performance.now(), lastAscii = 0;
+  // The eye's behavior: lids follow her state, blinks every few seconds, darting looks while thinking.
+  function stepEye(dt, now) {
+    const st = S.state;
+    const goalOpen = OPEN[st] ?? 0.5;
+    E.open += (goalOpen - E.open) * Math.min(1, dt * (goalOpen > E.open ? 7 : 3));
+    if (st !== "offline" && now > E.blinkAt) { if (E.blinkT < 0) E.blinkT = 0; E.blinkAt = now + 2600 + Math.random() * 4200; }
+    let blink = 1;
+    if (E.blinkT >= 0) {
+      E.blinkT += dt / 0.18;
+      blink = Math.abs(1 - 2 * Math.min(1, E.blinkT));
+      if (E.blinkT >= 1) E.blinkT = -1;
+    }
+    if (now > E.nextLook) {
+      if (st === "thinking") {
+        E.tgx = (Math.random() * 2 - 1) * 0.95; E.tgy = (Math.random() * 1.1 - 0.35) * 0.55; E.nextLook = now + 280 + Math.random() * 620;
+      } else if (st === "idle" || st === "ready" || st === "offline") {
+        E.tgx = (Math.random() * 2 - 1) * 0.5; E.tgy = (Math.random() * 2 - 1) * 0.2; E.nextLook = now + 1800 + Math.random() * 2800;
+      } else {
+        E.tgx = (Math.random() * 2 - 1) * 0.06; E.tgy = (Math.random() * 2 - 1) * 0.04; E.nextLook = now + 900 + Math.random() * 900;
+      }
+    }
+    const k = st === "thinking" ? 18 : 5;
+    E.gx += (E.tgx - E.gx) * Math.min(1, dt * k); E.gy += (E.tgy - E.gy) * Math.min(1, dt * k);
+    let pg = PUPIL[st] ?? 0.36;
+    if (st === "listening" || st === "hearing") pg += lvl * 0.2;
+    if (st === "speaking") pg += lvl * 0.14;
+    E.pupil += (pg - E.pupil) * Math.min(1, dt * 6);
+    E.swirl += dt * (st === "thinking" ? 0.9 : 0.04) * (reduce ? 0.2 : 1);
+    if (E.introT >= 0) {
+      E.introT += dt / 3.0;
+      const u = Math.min(1, E.introT), ez = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      E.zoom = Math.exp(Math.log(16) * (1 - ez));
+      if (u >= 1) { E.introT = -1; E.zoom = 1; }
+    }
+    // While zoomed into the pupil the lids don't matter; keep them open so the pull-back reveals the eye.
+    return (E.zoom > 1.5 ? 1 : E.open) * blink;
+  }
+
+  let t = 0, last = performance.now(), lastText = 0;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     for (let i = 0; i < 4; i++) cur[i] += (goal[i] - cur[i]) * Math.min(1, dt * 2.2);
@@ -673,29 +790,36 @@ void main(){
     lvl += (src - lvl) * Math.min(1, dt * (src > lvl ? 18 : 5));
     mic *= 0.96; voice *= 0.96;               // fade out if level events stop arriving
     t += dt * (reduce ? 0.15 : 1) * (0.4 + cur[0]);
-    const ascii = theme === "ascii";
-    if (ascii && now - lastAscii < 33) { requestAnimationFrame(frame); return; }   // text mode: ~30 fps is plenty
-    lastAscii = now;
+    const open = stepEye(dt, now);
+    const text = theme !== "space";
+    if (text && now - lastText < 33) { requestAnimationFrame(frame); return; }   // text: ~30 fps is plenty
+    lastText = now;
     gl.uniform2f(U.uRes, cv.width, cv.height);
-    if (ascii) {
+    if (text) {
       gl.uniform2f(U.uC, cx / cw, (H - cy) / ch);
       gl.uniform2f(U.uPx, 1, ch / cw);
-      gl.uniform1f(U.uR, api.R * 1.2 / cw);
+      gl.uniform1f(U.uR, R / cw);
       gl.uniform1f(U.uStars, 0); gl.uniform1f(U.uNeb, 0);
     } else {
       gl.uniform2f(U.uC, cx * dpr, (H - cy) * dpr);
       gl.uniform2f(U.uPx, 1, 1);
-      gl.uniform1f(U.uR, api.R * dpr);
+      gl.uniform1f(U.uR, R * dpr);
       gl.uniform1f(U.uStars, 1); gl.uniform1f(U.uNeb, 1);
     }
+    gl.uniform1f(U.uShape, isEye() ? 1 : 0);
+    gl.uniform1f(U.uOpen, open);
+    gl.uniform2f(U.uGaze, E.gx, E.gy);
+    gl.uniform1f(U.uPupil, E.pupil);
+    gl.uniform1f(U.uZoom, E.zoom);
+    gl.uniform1f(U.uSwirl, E.swirl);
     gl.uniform1f(U.uT, t);
     gl.uniform1f(U.uE, Math.min(1, lvl));
     gl.uniform1f(U.uSpin, 0.9);
-    gl.uniform1f(U.uDim, cur[1]);
+    gl.uniform1f(U.uDim, isEye() ? Math.max(0.55, cur[1]) : cur[1]);
     gl.uniform1f(U.uCool, cur[2]);
     gl.uniform1f(U.uHeat, cur[3]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (ascii) drawAscii(reduce ? 0 : Math.max(0, cur[3] - 0.6) * 2.5);
+    if (text) drawText(reduce ? 0 : Math.max(0, cur[3] - 0.6) * (isEye() ? 1.2 : 2.5));
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
