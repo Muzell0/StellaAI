@@ -43,6 +43,7 @@ def transcribe_all(videos: list[Path], transcribe, title: str) -> str:
     """transcribe(path) -> text. Returns the markdown document."""
     out = [f"# {title}\n", f"{len(videos)} videos, transcribed {time.strftime('%Y-%m-%d')}.\n"]
     for i, v in enumerate(videos, 1):
+        print(f"  [{i}/{len(videos)}] ...", end="\r", flush=True)
         t0 = time.perf_counter()
         try:
             text = transcribe(v).strip()
@@ -64,14 +65,13 @@ def main() -> int:
         print(f"Not found: {src}")
         return 1
     import stella.quiet  # noqa: F401
-    from faster_whisper import WhisperModel
-
     from stella.config import load_config
+    from stella.stt import Transcriber
 
     cfg = load_config()
     stt = cfg.get("stt", {}) or {}
-    model_name = a.model or stt.get("model", "small.en")
-    device = stt.get("device", "auto")
+    if a.model:
+        stt = {**stt, "model": a.model}
     tmp = None
     try:
         if src.suffix.lower() == ".zip":
@@ -86,15 +86,16 @@ def main() -> int:
         if not videos:
             print("No videos found.")
             return 1
-        print(f"Loading Whisper '{model_name}'...")
-        try:
-            model = WhisperModel(model_name, device="cuda" if device in ("auto", "cuda") else device,
-                                 compute_type="float16" if device in ("auto", "cuda") else "int8")
-        except Exception:
-            model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        print(f"Loading Whisper '{stt.get('model', 'small.en')}'...")
+        # Load it exactly the way Stella's ears do: on Windows that order matters (CUDA libraries
+        # have to be loaded first, or the GPU can hang on the first real transcription).
+        ears = Transcriber(stt)
+        model, language = ears.model, ears.language
+        print(f"  running on {ears.device} ({ears.compute_type})")
 
         def transcribe(path: Path) -> str:
-            segments, _ = model.transcribe(str(path), beam_size=5, vad_filter=True)
+            segments, _ = model.transcribe(str(path), language=language, beam_size=5, vad_filter=True,
+                                           condition_on_previous_text=False)
             return " ".join(s.text.strip() for s in segments)
 
         print(f"Transcribing {len(videos)} videos...")
