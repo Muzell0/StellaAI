@@ -55,6 +55,8 @@ wake:
   follow_up_seconds: 6            # after she answers, keep listening this long so you can reply without her name
   sounds: true                    # chimes for "listening" and "going back to sleep"
   show_ignored: false             # name check: print things it heard that weren't for her (handy for testing)
+  barge_in: auto                  # talk over her and she stops to listen. auto: works out speakers vs headphones
+                                  # by itself (echo canceller: pip install livekit). off: she can't be cut off
 
 vad:
   threshold: 0.5                  # how sure the voice detector must be that it's speech (0 to 1)

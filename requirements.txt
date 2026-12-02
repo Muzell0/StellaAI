@@ -6,6 +6,7 @@ faster-whisper>=1.1.0
 # Hands-free listening
 silero-vad>=5.1          # voice detector: is someone talking?
 openwakeword>=0.6.0      # "Hey Stella" wake word models
+livekit>=1.0             # echo canceller (WebRTC AEC3), so you can talk over her on speakers
 
 # Audio in/out
 sounddevice>=0.4.6

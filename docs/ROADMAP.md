@@ -22,7 +22,7 @@
 - [x] Silero VAD instead of energy detection (ignores fans, keyboard, music)
 - [x] Conversation mode: keeps listening for a follow-up after answering
 - [x] Wake and sleep chimes; she never hears herself while talking
-- [ ] Barge-in: start talking and Stella stops to listen
+- [x] Barge-in: start talking and Stella stops to listen (echo canceller, auto speakers/headphones detection, remembers only what she said, false-alarm pickup)
 - [ ] Thinking sound / more sound effects
 - [ ] Run as a background app with a tray icon
 
@@ -50,6 +50,7 @@
 ## Phase 5: The flex
 - [x] Her web page: live chat, type or tap to talk, tool and note chips, timers, wake word meter, and her text-drawn eye (blinks, darting looks, pupil follows voice, pull-back intro) plus ASCII and space black hole themes
 - [ ] Phone access over Tailscale
+- [ ] Hub device: a screen + mic + speaker satellite (Pi 5 or similar) running her page and mic, with the brain and voice staying on the PC. A mic array with built-in echo cancelling and beamforming (ReSpeaker-style or a USB speakerphone) makes barge-in on speakers as clean as headphones
 - [ ] Clap detection (Iron Man 2 style)
 - [ ] Smart home control (Home Assistant / smart plugs)
 - [x] Plug-and-play voices: Kokoro, Chatterbox (own venv, auto-started server), ElevenLabs, any OpenAI-style server; voice bake-off script

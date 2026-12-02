@@ -69,9 +69,12 @@ class Speaker:
         self.bundle_chars = (0 if fast else 110) if bc in ("auto", None) else int(bc)
 
         self.on_first_audio = None  # optional callback, used for latency timing
-        self._text_q: queue.Queue[str] = queue.Queue()
-        self._audio_q: queue.Queue[tuple[np.ndarray, int, str]] = queue.Queue()
+        self._text_q: queue.Queue[tuple[str, str, int]] = queue.Queue()
+        self._audio_q: queue.Queue[tuple[np.ndarray, int, str, str, int]] = queue.Queue()
         self._out = None
+        self._gen = 0              # bumped by interrupt(): anything made for an older reply is dropped
+        self.sent: list[str] = []  # this reply's chunks (as written), in order
+        self.muted = False         # set by interrupt(), cleared by begin()
 
         if self.backend is not None:
             if not self.backend.direct:
@@ -83,6 +86,9 @@ class Speaker:
             threading.Thread(target=self._synth_worker, daemon=True).start()
 
     def say(self, text: str) -> None:
+        if self.muted:
+            return
+        original = text
         text = voice_tags(text, self.tags)     # [chuckle] for voices that can, gone for the rest
         text = clean_for_speech(text)
         if text and not self.phonemes:
@@ -90,7 +96,50 @@ class Speaker:
         if text and self.pronounce:
             text = apply_pronunciations(text, self.pronounce, kokoro=self.phonemes)
         if text and self.backend is not None:
-            self._text_q.put(text)
+            self.sent.append(original)
+            self._text_q.put((text, original, self._gen))
+
+    def begin(self) -> None:
+        """A new reply starts: forget which chunks the last one played."""
+        self.sent = []
+        self.muted = False
+        if self._out is not None:
+            self._out.reset_tags()
+
+    def interrupt(self) -> tuple[str, list[str]]:
+        """He talked over her: stop now. Returns (what she got out loud, the chunks she didn't get to,
+        starting with the one she was in the middle of)."""
+        self.muted = True
+        self._gen += 1
+        for q in (self._text_q, self._audio_q):
+            while True:
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    break
+                q.task_done()
+        tag, frac = self._out.cut() if self._out is not None else (None, 0.0)
+        done = list(self._out.done_tags) if self._out is not None else []
+        heard = " ".join(done)
+        if tag:
+            words = tag.split()
+            part = " ".join(words[: int(len(words) * frac)])
+            if part:
+                heard = (heard + " " + part + "...").strip()
+        unspoken = self.sent[len(done):]
+        return heard, unspoken
+
+    def set_tap(self, fn) -> bool:
+        """Let something (the echo canceller) hear everything she plays. False if there's no audio out."""
+        if self._out is None:
+            return False
+        self._out.tap = fn
+        return True
+
+    @property
+    def output_latency(self) -> float:
+        s = getattr(self._out, "_stream", None)
+        return float(getattr(s, "latency", 0.0) or 0.0)
 
     def chime(self, kind: str) -> None:
         """Play a UI sound ("wake" or "sleep") right away. Silent in text-only mode."""
@@ -126,15 +175,17 @@ class Speaker:
 
     def _synth_worker(self) -> None:
         while True:
-            text = self._text_q.get()
+            text, original, gen = self._text_q.get()
             try:
+                if gen != self._gen:
+                    continue                  # she was cut off; this chunk is from the old reply
                 if self.backend.direct:
                     self._fire_first_audio()
                     self.backend.speak(text)
                 else:
                     audio = self.backend.synth(text)
-                    if audio is not None and len(audio):
-                        self._audio_q.put((audio, self.backend.sample_rate, text))
+                    if audio is not None and len(audio) and gen == self._gen:
+                        self._audio_q.put((audio, self.backend.sample_rate, text, original, gen))
             except Exception as e:
                 print(f"\n[tts] error: {e}")
             finally:
@@ -144,15 +195,17 @@ class Speaker:
         from .player import pause_after, shorten_gaps, trim_silence
 
         while True:
-            audio, sr, text = self._audio_q.get()
+            audio, sr, text, original, gen = self._audio_q.get()
             try:
+                if gen != self._gen:
+                    continue
                 audio = shorten_gaps(trim_silence(audio, sr), sr)
                 gap = pause_after(text, self.pause_sentence, self.pause_clause, self.pause_split)
                 parts = [audio, np.zeros(int(sr * gap), dtype=np.float32)]
                 if self.lead_in > 0 and self._out.is_idle():
                     parts.insert(0, np.zeros(int(sr * self.lead_in), dtype=np.float32))
                 self._fire_first_audio()
-                self._out.play(np.concatenate(parts))
+                self._out.play(np.concatenate(parts), tag=original)
             except Exception as e:
                 print(f"\n[audio] playback error: {e}")
             finally:

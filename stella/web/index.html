@@ -168,6 +168,7 @@ body.ascii #hints span,body.ascii #toast{font-family:var(--mono)}
   #toast{left:50%}
 }
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
+.cutoff { opacity: .5; font-size: .8em; letter-spacing: .04em; }
 </style>
 </head>
 <body>
@@ -450,10 +451,12 @@ function onEvent(e) {
       const b = S.current || addHer();
       b._fresh = false;
       b.querySelector(".txt").innerHTML = fmt(e.text || b._raw || "");
+      if (e.cut) b.querySelector(".txt").insertAdjacentHTML("beforeend", ' <small class="cutoff">cut off</small>');
       renderTools(b, e.tools && e.tools.length ? e.tools : b._tools);
       S.current = null; scrollDown();
       break;
     }
+    case "barge": orb.wake(); break;   // he talked over her: eyes on him
     case "announce": {
       const b = addHer("say"); b.querySelector(".txt").innerHTML = fmt(e.text); refreshTimers();
       break;
@@ -470,7 +473,7 @@ function onEvent(e) {
 }
 function replay(h) {
   if (h.type === "user") addYou(h.text, h.via);
-  else if (h.type === "reply") { const b = addHer(); b.querySelector(".txt").innerHTML = fmt(h.text || ""); renderTools(b, h.tools); }
+  else if (h.type === "reply") { const b = addHer(); b.querySelector(".txt").innerHTML = fmt(h.text || "") + (h.cut ? ' <small class="cutoff">cut off</small>' : ""); renderTools(b, h.tools); }
   else if (h.type === "announce") addHer("say").querySelector(".txt").innerHTML = fmt(h.text);
   else if (h.type === "error") { const b = addHer("err"); b.querySelector(".txt").textContent = h.text; }
 }

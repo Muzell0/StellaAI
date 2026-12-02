@@ -181,9 +181,14 @@ class Brain:
                     self.on_tool("done", name, args, result)
                 messages.append({"role": "tool", "tool_name": name, "content": result})
 
+        self.remember(user_text, "".join(reply))
+
+    def remember(self, user_text: str, reply: str) -> None:
+        """Add one exchange to her memory. Also used when he cuts her off: then `reply` is only the
+        part she actually got out loud, so she doesn't think she said the rest."""
         earlier = [m["content"] for m in self.history[-12:] if m.get("role") == "assistant"]
         # She doesn't remember saying assistant-speak, or a line she already said, either.
-        full = scrub("".join(reply).strip())
+        full = scrub((reply or "").strip())
         if not self.last_tool_calls:
             full = drop_repeats(full, earlier)
         if full:

@@ -9,8 +9,12 @@ state machine:
                               over so Whisper can check whether it starts with "Stella".
     CAPTURE   she's been addressed (or just finished answering): record the next thing you say.
               If you don't start talking before the timeout, she goes back to IDLE.
-    WAITING   the main loop is busy (transcribing, thinking, or Stella is talking).
-              Audio is thrown away so she never hears herself.
+    WAITING   the main loop is busy (transcribing). Audio is thrown away.
+    SPEAKING  she's thinking or talking, and you're allowed to cut in (barge-in). The mic runs
+              through the echo canceller, so her own voice is (mostly) gone; if what's left
+              sounds like someone talking, or the wake word, she stops and records you.
+              How sure she has to be depends on whether she can hear herself (speakers) or not
+              (headphones), which the echo meter works out by itself.
 
 It talks to the main loop through an events queue:
     ("wake", score)        wake word heard
@@ -19,6 +23,8 @@ It talks to the main loop through an events queue:
     ("timeout", None)      woken (or follow-up window) but you didn't say anything
     ("near", score)        wake word mode: something scored close to the threshold but not over
                            (one report per attempt; for tuning wake.threshold)
+    ("barge", how)         he cut in while she was talking ("voice" or "wake"); recording him now
+    ("echo", speakers)     the echo meter changed its mind about speakers vs headphones
 """
 
 from __future__ import annotations
@@ -33,7 +39,25 @@ from .vad import FRAME, SAMPLE_RATE
 
 FRAME_SECONDS = FRAME / SAMPLE_RATE  # 0.032
 
-IDLE, CAPTURE, WAITING = "idle", "capture", "waiting"
+IDLE, CAPTURE, WAITING, SPEAKING = "idle", "capture", "waiting", "speaking"
+
+
+class BargeRule:
+    """How much of "someone talking" it takes to cut her off. Counted over a short sliding window so
+    a single click can't do it, but your first ~quarter second of speech can."""
+
+    def __init__(self, hot: int, window: int, threshold: float) -> None:
+        self.hot, self.window, self.threshold = hot, window, threshold
+
+    def __repr__(self) -> str:
+        return f"BargeRule({self.hot}/{self.window} frames >= {self.threshold})"
+
+
+# Headphones: the mic can't hear her, so ~0.2 s of you is plenty.
+HEADPHONES = BargeRule(hot=6, window=9, threshold=0.5)
+# Speakers with the echo canceller: what's left of her almost never looks like speech (no false
+# cut-offs in 75 s of simulated room tests), so nearly the same rule. A false alarm makes it stricter.
+SPEAKERS = BargeRule(hot=6, window=9, threshold=0.5)
 
 
 class Segmenter:
@@ -126,6 +150,11 @@ class Listener:
         self._stream = None
         self._carry = np.zeros(0, dtype=np.float32)
         self.level = 0.0  # mic loudness right now (the web page's orb reacts to it)
+        self.echo = None             # echo canceller (stella.echo); None = raw mic
+        self.on_barge = None         # called from the audio thread the moment he cuts in
+        self.strictness = 0          # goes up after a false alarm (she cut herself off for nothing)
+        self._recent: collections.deque = collections.deque(maxlen=24)   # (frame, speech prob)
+        self._speakers_seen = None
 
     # ------------------------------------------------------------------ control (main thread)
 
@@ -149,6 +178,34 @@ class Listener:
         with self._lock:
             self.state = WAITING
 
+    def speaking(self) -> None:
+        """She's about to think and talk: listen for him cutting in."""
+        with self._lock:
+            self.state = SPEAKING
+            self._recent.clear()
+            self.seg.vad.reset()
+            if self.wake is not None:
+                self.wake.reset()
+
+    def false_alarm(self) -> None:
+        """She stopped for nothing (it was her own voice, or a noise): be a little harder to cut in."""
+        self.strictness = min(self.strictness + 1, 4)
+
+    def rule(self) -> BargeRule | None:
+        """Today's barge-in rule, or None if only the wake word may cut her off."""
+        meter = getattr(self.echo, "meter", None)
+        speakers = meter.speakers if meter is not None else None
+        cleaned = bool(getattr(self.echo, "available", False))
+        if speakers is False:
+            base = HEADPHONES
+        elif cleaned:
+            base = SPEAKERS            # speakers, or not sure yet: assume speakers
+        else:
+            return None                # speakers and no echo canceller: her own voice would cut her off
+        s = self.strictness
+        return BargeRule(min(base.hot + 2 * s, base.window + 2 * s), base.window + 2 * s,
+                         min(0.9, base.threshold + 0.05 * s))
+
     def finish(self) -> bool:
         """Stop recording right now and hand over what was said (or a timeout if nothing was).
         Returns False if she wasn't recording."""
@@ -171,6 +228,8 @@ class Listener:
         self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
                                       blocksize=FRAME, device=self.device, callback=callback)
         self._stream.start()
+        if self.echo is not None and hasattr(self.echo, "restart"):
+            self.echo.restart()      # line the speaker's audio up with the mic from this moment
         threading.Thread(target=self._worker, daemon=True).start()
 
     def stop(self) -> None:
@@ -179,17 +238,42 @@ class Listener:
             self._stream.close()
             self._stream = None
 
+    def _clean(self, block: np.ndarray) -> np.ndarray:
+        """Every bit of mic audio goes through the echo canceller, even audio about to be thrown
+        away: it has to keep pace with what's playing, or it loses track of her voice.
+
+        Which version gets used: the cleaned mic only while she's talking on speakers. On headphones
+        the raw mic has none of her in it and hears him perfectly, while the canceller (unsure what's
+        echo) would muffle him whenever they overlap. When she's quiet, raw is best for Whisper."""
+        if self.echo is None:
+            return block
+        out = self.echo.clean(block)
+        meter = getattr(self.echo, "meter", None)
+        speakers = meter.speakers if meter is not None else None
+        if speakers is not None and speakers != self._speakers_seen:
+            self._speakers_seen = speakers
+            self.events.put(("echo", speakers))
+        if self.state == SPEAKING and speakers is not False and getattr(self.echo, "available", False):
+            return out
+        return block
+
+    def feed_mic(self, block: np.ndarray) -> None:
+        """One block straight from the mic (the audio thread calls this; tests can too)."""
+        self.level = float(np.sqrt(np.mean(block * block))) if len(block) else 0.0
+        self.process(self._clean(block))
+
     def _worker(self) -> None:
         while True:
             block = self._frames.get()
             self.level = float(np.sqrt(np.mean(block * block))) if len(block) else 0.0
+            block = self._clean(block)
             if self._flush:
-                # Throw away audio that piled up while we were busy (including Stella's own voice).
+                # Throw away audio that piled up while we were busy.
                 self._flush = False
                 self._carry = np.zeros(0, dtype=np.float32)
                 while not self._frames.empty():
                     try:
-                        self._frames.get_nowait()
+                        self._clean(self._frames.get_nowait())
                     except queue.Empty:
                         break
                 continue
@@ -207,6 +291,10 @@ class Listener:
         with self._lock:
             state = self.state
             if state == WAITING:
+                return
+
+            if state == SPEAKING:
+                self._listen_while_speaking(frame)
                 return
 
             if state == IDLE and self.wake is not None:
@@ -236,3 +324,46 @@ class Listener:
                 self.events.put(("segment", audio))
             else:
                 self.events.put(("command", audio))
+
+    def _listen_while_speaking(self, frame: np.ndarray) -> None:
+        """One 32 ms frame while she talks (the lock is held). Cuts in on the wake word, or on enough
+        speech in the last few frames."""
+        if self.wake is not None:
+            score = self.wake.feed(frame)
+            if score >= self.wake_threshold:
+                self.wake.reset()
+                self.state = CAPTURE
+                self.seg.reset(timeout=5.0)        # "Hey Stella": what he says next is the command
+                self._barged("wake")
+                return
+        rule = self.rule()
+        p = self.seg.vad(frame)
+        self._recent.append((frame, p))
+        if rule is None:
+            return
+        recent = list(self._recent)[-rule.window:]
+        hot = sum(1 for _, q in recent if q >= rule.threshold)
+        if hot < rule.hot:
+            return
+        # He's talking. Start the recording from the beginning of what he said, not from now,
+        # so his first words aren't lost.
+        start = next(i for i, (_, q) in enumerate(recent) if q >= rule.threshold)
+        lead = list(self._recent)[: len(self._recent) - len(recent) + start]
+        self.state = CAPTURE
+        self.seg.reset(timeout=4.0)                # if it was nothing after all, a timeout comes back
+        self.seg.speaking = True
+        self.seg._seg = [f for f, _ in lead[-6:]] + [f for f, _ in recent[start:]]
+        self.seg.speech_frames = hot
+        self.seg.quiet = 0.0
+        self._barged("voice")
+
+    def _barged(self, how: str) -> None:
+        self._recent.clear()
+        self.events.put(("barge", how))
+        cb = self.on_barge
+        if cb is not None:
+            try:
+                cb(how)
+            except Exception as e:
+                print(f"\n[barge-in] {e}")
+

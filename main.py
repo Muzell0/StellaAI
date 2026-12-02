@@ -43,10 +43,40 @@ from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.voices import planned_tags
-from stella.style import (drop_repeats, is_assistant_ism, is_copy, is_repeat, least_repeated, opening_words,
-                          pick_greeting, scrub)
+from stella.style import (_words, drop_repeats, is_assistant_ism, is_copy, is_repeat, least_repeated,
+                          opening_words, pick_greeting, scrub)
 from stella.tools import ToolBox
 from stella.web import NullBus
+
+# Cutting in just to make her stop: she goes quiet and listens, she doesn't answer "stop".
+STOP_PHRASES = {"stop", "stop it", "stop talking", "shut up", "shh", "shush", "hush", "quiet", "be quiet",
+                "never mind", "nevermind", "ok", "okay", "okay okay", "ok ok", "got it", "alright", "all right",
+                "enough", "that's enough", "thanks", "thank you", "cool", "wait", "hold on", "hang on"}
+
+
+def is_stop(text: str, name: str = "Stella") -> bool:
+    t = re.sub(r"[^a-z' ]", " ", (text or "").lower()).replace(name.lower(), " ")
+    t = re.sub(r"\b(hey|yo|please)\b", " ", t)
+    return " ".join(t.split()) in STOP_PHRASES
+
+
+def is_own_echo(text: str, heard: str, unspoken: list[str]) -> bool:
+    """Was what 'he said' after cutting her off really just her own voice coming back through the
+    speakers? True if it's empty, or nearly every word of it is something she was saying."""
+    words = _words(text)
+    if not words:
+        return True
+    her = _words(heard.replace("...", " ") + " " + " ".join(unspoken))
+    hers = set(her)
+    if len(words) == 1:
+        return words[0] in hers and not is_stop(text)
+    # Echo repeats her words in her order. Sharing vocabulary isn't enough ("tell me more about EMT
+    # classes" reuses her words but is obviously him), so it also needs a run of her words in a row.
+    k = min(3, len(words))
+    runs = {tuple(her[i:i + k]) for i in range(len(her) - k + 1)}
+    in_a_row = any(tuple(words[i:i + k]) in runs for i in range(len(words) - k + 1))
+    return in_a_row and sum(w in hers for w in words) / len(words) >= 0.7
+
 
 EXIT_WORDS = ("goodbye", "bye", "shut down", "shutdown", "power down", "exit", "quit")
 
@@ -118,12 +148,70 @@ class Stella:
         self.mic = None               # the hands-free Listener, once it exists (for mic levels)
         self.name = cfg["assistant"].get("name", "Stella")
         self.show_timings = bool(cfg["debug"].get("show_timings", False))
+        # Barge-in: he can cut her off. interrupt() is called from the mic thread.
+        self._cut = threading.Event()
+        self._responding = False
+        self._turn_user = ""
+        self.cut_info: dict | None = None    # set when he cut her off, until the main loop deals with it
         if hasattr(brain, "on_tool"):
             brain.on_tool = lambda phase, name, args, result: self.bus.emit(
                 "tool", phase=phase, name=name, args=args or {}, result=(result or "")[:1500])
 
     def state(self, state: str, **extra) -> None:
         self.bus.emit("state", state=state, **extra)
+
+    # ------------------------------------------------------------------ barge-in
+
+    def interrupt(self, how: str = "voice") -> None:
+        """He talked over her (called from the mic thread). She stops mid-word."""
+        if not self._responding or self._cut.is_set():
+            return
+        self._cut.set()
+        heard, unspoken = self.speaker.interrupt() if hasattr(self.speaker, "interrupt") else ("", [])
+        self.cut_info = {"user": self._turn_user, "heard": heard, "unspoken": list(unspoken),
+                         "full": None, "tools": [], "how": how}
+        self.bus.emit("barge", how=how)
+        self.state("listening")
+        if how == "wake":
+            self.speaker.chime("wake")
+
+    def _log(self, user_text: str, reply: str, tools: list) -> None:
+        if self.log is not None and reply:
+            try:
+                self.log.add(user_text, reply, tools)
+            except OSError as e:
+                print(f"[memory] couldn't write the conversation log: {e}")
+
+    def settle_cut(self, info: dict) -> None:
+        """He really did cut her off: the log gets what she actually said."""
+        self._log(info["user"], info["heard"], info["tools"])
+
+    def resume(self, info: dict) -> None:
+        """False alarm (it was her own voice or a noise): finish what she was saying, from the start of
+        the sentence she was in, and remember the whole reply."""
+        rest = [c for c in info["unspoken"] if c.strip()]
+        full = scrub(info.get("full") or "")
+        if rest:
+            self._turn_user = info["user"]
+            self._cut.clear()
+            self._responding = True
+            self.speaker.begin()
+            print(f"{CYAN}{self.name}:{RESET} {' '.join(rest)}")
+            self.bus.emit("reply", text=" ".join(rest), tools=[])
+            self.state("speaking")
+            for c in rest:
+                self.speaker.say(c)
+            self.speaker.wait()
+            self._responding = False
+            if self._cut.is_set():          # cut off again, for real this time maybe
+                return
+        h = getattr(self.brain, "history", None)
+        if full and h is not None:
+            if h and h[-1].get("role") == "assistant" and len(h) >= 2 and h[-2].get("content") == info["user"]:
+                h[-1]["content"] = full
+            else:
+                self.brain.remember(info["user"], full)
+        self._log(info["user"], full or info["heard"], info["tools"])
 
     def announce(self, text: str) -> None:
         """Stella speaks up on her own (a timer finished, etc)."""
@@ -181,6 +269,19 @@ class Stella:
             self.state("speaking")
 
         self.speaker.on_first_audio = first_audio
+        self._cut.clear()
+        self.cut_info = None
+        self._turn_user = user_text
+        if hasattr(self.speaker, "begin"):
+            self.speaker.begin()
+        self._responding = True
+        history_len = len(getattr(self.brain, "history", []))
+        try:
+            self._respond(user_text, t_heard, via, timings, history_len)
+        finally:
+            self._responding = False
+
+    def _respond(self, user_text: str, t_heard: float, via: str, timings: dict, history_len: int) -> None:
         self.bus.emit("user", text=user_text, via=via)
         self.state("thinking")
         chunker = SentenceChunker(fast_start=getattr(self.speaker, "fast_start", True),
@@ -210,8 +311,23 @@ class Stella:
                 spoken[0] += 1
             return " ".join(keep)
 
+        late: list[str] = []          # chunks written after he cut her off (for picking back up)
+        cut_deadline = None
+        stream = self._guarded_stream(user_text, earlier)
         try:
-            for token in self._guarded_stream(user_text, earlier):
+            for token in stream:
+                if self._cut.is_set():
+                    # Cut off: stop speaking now, but let the brain finish its thought for a moment
+                    # (silently), in case it was a false alarm and she should pick back up.
+                    now = time.perf_counter()
+                    if cut_deadline is None:
+                        cut_deadline = now + 1.5
+                        print(f" {DIM}[cut off]{RESET}", end="", flush=True)
+                    if now > cut_deadline:
+                        break
+                    reply.append(token)
+                    late.extend(chunker.feed(token))
+                    continue
                 timings.setdefault("token", time.perf_counter())
                 print(token, end="", flush=True)
                 reply.append(token)
@@ -220,21 +336,40 @@ class Stella:
                     chunk = clean_chunk(chunk)     # no "I'm here to help", no stuck catchphrases
                     if chunk:
                         self.speaker.say(chunk)
-            for chunk in chunker.flush():
-                chunk = clean_chunk(chunk)
-                if chunk:
-                    self.speaker.say(chunk)
-            if not spoken[0] and skipped:   # everything was a repeat: say the least repetitive bit, not nothing
-                self.speaker.say(least_repeated(skipped, earlier))
+            if self._cut.is_set():
+                late.extend(chunker.flush())
+            else:
+                for chunk in chunker.flush():
+                    chunk = clean_chunk(chunk)
+                    if chunk:
+                        self.speaker.say(chunk)
+                if not spoken[0] and skipped:   # everything was a repeat: say the least repetitive bit, not nothing
+                    self.speaker.say(least_repeated(skipped, earlier))
             print()
         except Exception as e:
+            stream.close()
             print(f"\n[brain] couldn't reach the LLM: {e}")
             print("[brain] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.\n")
             self.bus.emit("error", text="I can't reach my brain. Is Ollama running?")
             return
 
+        stream.close()     # if she was cut off, this also stops the brain mid-reply
         tools = [{"name": n, "args": a or {}, "result": (r or "")[:1500]}
                  for n, a, r in getattr(self.brain, "last_tool_calls", [])]
+        if self._cut.is_set() and self.cut_info is not None:
+            info = self.cut_info
+            info["unspoken"] = info["unspoken"] + [c for c in late if c.strip()]
+            info["full"] = "".join(reply).strip()
+            info["tools"] = tools
+            # She remembers only what she actually got out loud, not the rest of the reply.
+            h = getattr(self.brain, "history", None)
+            if h is not None:
+                del h[history_len:]
+                if hasattr(self.brain, "remember"):
+                    self.brain.remember(user_text, info["heard"])
+            self.bus.emit("reply", text=info["heard"], tools=tools, cut=True)
+            self.speaker.wait()          # just the short fade-out
+            return
         final = scrub("".join(reply).strip())
         if not getattr(self.brain, "last_tool_calls", None):
             final = drop_repeats(final, earlier)
@@ -244,12 +379,18 @@ class Stella:
                   "llm.provider in config.yaml.")
             self.bus.emit("error", text="I drew a blank on that one. Try again?")
         self.bus.emit("reply", text=final, tools=tools)
-        if self.log is not None and final:
-            try:
-                self.log.add(user_text, final, tools)
-            except OSError as e:
-                print(f"[memory] couldn't write the conversation log: {e}")
         self.speaker.wait()
+        if self._cut.is_set() and self.cut_info is not None:
+            # Cut off while she was saying the last of it: same deal, she remembers only what she said.
+            info = self.cut_info
+            info["full"], info["tools"] = final, tools
+            h = getattr(self.brain, "history", None)
+            if h is not None:
+                del h[history_len:]
+                if hasattr(self.brain, "remember"):
+                    self.brain.remember(user_text, info["heard"])
+            return
+        self._log(user_text, final, tools)
 
         for tool_name, tool_args, result in getattr(self.brain, "last_tool_calls", []):
             args = ", ".join(f"{k}={v}" for k, v in (tool_args or {}).items())
@@ -403,7 +544,26 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         silence_seconds=float(cfg["audio"].get("silence_seconds", 0.6)),
         device=cfg["audio"].get("input_device"),
     )
+    # Barge-in: she keeps listening while she talks, with her own voice subtracted from the mic.
+    barge = str(wcfg.get("barge_in", "auto")).lower() not in ("off", "false", "no", "0")
+    echo = None
+    if barge and hasattr(st.speaker, "set_tap"):
+        from stella.echo import make_echo
+        echo = make_echo()
+        if not st.speaker.set_tap(echo.reference):    # no audio out (text-only voice): nothing to cut off
+            echo, barge = None, False
+    else:
+        barge = False
+    listener.echo = echo
+    listener.on_barge = st.interrupt if barge else None
     listener.start()
+    if echo is not None and hasattr(echo, "delay_ms"):
+        mic_latency = float(getattr(getattr(listener, "_stream", None), "latency", 0.0) or 0.0)
+        echo.delay_ms = int((st.speaker.output_latency + mic_latency) * 1000) + 10
+    if barge:
+        how = ("echo canceller on" if getattr(echo, "available", False)
+               else "no echo canceller: on speakers only the wake word cuts her off")
+        print(f"[boot] talking over her: on ({how}; she works out speakers vs headphones by herself)")
     st.mic = listener
     toolbox = getattr(st.brain, "tools", None)
     if toolbox is not None:  # timers etc. speak up between turns, never over a reply
@@ -443,7 +603,11 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         if is_exit(text, st.name):
             st.shutdown_line()
             return False
+        if barge:
+            listener.speaking()      # he can cut in from here on
         st.respond(text, t_heard, via=via)
+        if st.cut_info is not None:  # he cut her off: the mic is already recording him
+            return True
         listen(follow_up)   # conversation mode: keep listening for a follow-up
         status(f"(listening for a follow-up for {follow_up:g}s...)")
         return True
@@ -494,6 +658,27 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                 status(f"(almost woke: {payload:.2f}, threshold is {listener.wake_threshold:.2f})")
                 continue
 
+            if kind == "barge":
+                status("(you cut in with her name; listening...)" if payload == "wake" else "(you cut in; listening...)")
+                continue
+
+            if kind == "echo":
+                status("(she can hear herself through speakers: cut in by talking clearly, or say her name)"
+                       if payload else "(headphones: she can't hear herself, so you can cut in any time)")
+                continue
+
+            if kind == "timeout" and st.cut_info is not None:
+                # Cut off, but nobody actually said anything: a noise, or her own echo. Pick back up.
+                info, st.cut_info = st.cut_info, None
+                listener.false_alarm()
+                status("(false alarm; picking back up)")
+                if barge:
+                    listener.speaking()
+                st.resume(info)
+                if st.cut_info is None:
+                    listen(follow_up)
+                continue
+
             if kind == "timeout":
                 chime("sleep")
                 go_idle()
@@ -505,6 +690,27 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
             t_end = time.perf_counter()
             text = stt.transcribe(payload)
             t_heard = time.perf_counter()
+
+            if kind == "command" and st.cut_info is not None:   # what he said when he cut her off
+                info, st.cut_info = st.cut_info, None
+                if info.get("how") != "wake" and is_own_echo(text, info["heard"], info["unspoken"]):
+                    listener.false_alarm()
+                    status(f"(that was my own voice{': ' + repr(text) if text else ''}; picking back up)")
+                    if barge:
+                        listener.speaking()
+                    st.resume(info)
+                    if st.cut_info is None:
+                        listen(follow_up)
+                    continue
+                st.settle_cut(info)
+                rest = matcher.match(text)
+                if rest:                         # "Stella, wait..." -> "wait..."
+                    text = rest
+                if is_stop(text, st.name):
+                    print(f"You: {text}")
+                    status("(okay, quiet)")
+                    listen(follow_up)
+                    continue
 
             if kind == "segment":
                 rest = matcher.match(text) if text else None

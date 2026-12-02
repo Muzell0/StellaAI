@@ -88,6 +88,11 @@ class AudioOut:
         self._idle.set()
         self._stream = None
         self.level = 0.0  # loudness of what's playing right now (the web page's orb reacts to it)
+        self.tap = None   # tap(audio, rate): sees everything sent to the speakers (the echo canceller)
+        # Which text is playing, so a cut-off reply knows how far she got.
+        self._tags: collections.deque = collections.deque()   # tag for each queued chunk
+        self._cur_tag = None
+        self.done_tags: list[str] = []
 
     def start(self) -> None:
         import sounddevice as sd
@@ -106,14 +111,35 @@ class AudioOut:
             self._stream = open_at(native)
             self.rate = native
 
-    def play(self, audio: np.ndarray) -> None:
+    def play(self, audio: np.ndarray, tag: str | None = None) -> None:
         audio = np.asarray(audio, dtype=np.float32).ravel()
         if self.rate != self.src_rate and len(audio):
             n = int(round(len(audio) * self.rate / self.src_rate))
             audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
         with self._lock:
             self._chunks.append(audio)
+            self._tags.append(tag)
             self._idle.clear()
+
+    def cut(self, fade: float = 0.03) -> tuple[str | None, float]:
+        """Stop right now, with a tiny fade so it doesn't click. Returns the text that was playing and
+        how far into it she got (0 to 1)."""
+        with self._lock:
+            tag, frac = self._cur_tag, 0.0
+            if self._cur is not None and len(self._cur):
+                frac = self._pos / len(self._cur)
+                n = min(int(self.rate * fade), len(self._cur) - self._pos)
+                tail = self._cur[self._pos:self._pos + n] * np.linspace(1.0, 0.0, n, dtype=np.float32)
+                self._cur, self._pos, self._cur_tag = tail.astype(np.float32), 0, None
+            self._chunks.clear()
+            self._tags.clear()
+            if self._cur is None:
+                self._idle.set()
+        return tag, frac
+
+    def reset_tags(self) -> None:
+        with self._lock:
+            self.done_tags = []
 
     def is_idle(self) -> bool:
         return self._idle.is_set()
@@ -139,17 +165,26 @@ class AudioOut:
                     if not self._chunks:
                         break
                     self._cur = self._chunks.popleft()
+                    self._cur_tag = self._tags.popleft() if self._tags else None
                     self._pos = 0
                 n = min(frames - i, len(self._cur) - self._pos)
                 out[i:i + n] = self._cur[self._pos:self._pos + n]
                 i += n
                 self._pos += n
                 if self._pos >= len(self._cur):
-                    self._cur = None
+                    if self._cur_tag:
+                        self.done_tags.append(self._cur_tag)
+                    self._cur, self._cur_tag = None, None
             if self._cur is None and not self._chunks:
                 self._idle.set()
         self.level = float(np.sqrt(np.mean(out * out))) if frames else 0.0
         return out
 
     def _callback(self, outdata, frames, time_info, status) -> None:
-        outdata[:, 0] = self._fill(frames)
+        out = self._fill(frames)
+        outdata[:, 0] = out
+        if self.tap is not None:
+            try:
+                self.tap(out, self.rate)
+            except Exception:
+                pass

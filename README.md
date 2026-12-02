@@ -123,6 +123,24 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
 
+### Talking over her (barge-in)
+
+Start talking while she's mid-sentence and she stops, mid-word, to listen. Like a smart speaker, she knows
+exactly what she's playing, so an echo canceller (WebRTC's AEC3, the one Chrome and Meet use, via
+`pip install livekit`) subtracts her own voice from the mic. There's no speakers/headphones switch: she
+measures how much of her voice reaches the mic and works it out herself within a second or two of talking.
+
+| Setup | What to expect |
+|---|---|
+| Headphones / earbuds | Cuts in about a quarter second after you start. |
+| Laptop or desk speakers | Usually under half a second. If you start right in the middle of a long sentence, she may finish that breath first (the canceller muffles overlapping speech when it isn't sure what's echo). Saying her name always works. |
+| Speakers without `livekit` installed | Only her name cuts in, since the raw mic is full of her own voice. |
+
+- **What she remembers:** only what she actually got out loud. If you cut her off halfway, she doesn't think she said the rest.
+- **"Stop" / "okay okay" / "never mind":** she just goes quiet and listens. No reply to "stop".
+- **False alarms:** if what "you said" turns out to be her own voice coming back (or nothing), she picks back up from the start of the sentence she was in, and gets a little harder to interrupt for the rest of the session.
+- **Turn it off:** `wake.barge_in: off` in `config.local.yaml`.
+
 ### Memory
 
 **She remembers your conversations.** Every exchange is written to `data/conversations/` (a readable `.md` transcript per day). That folder is gitignored, so it stays on your computer. She can search it when you bring up something from before, and if you restart her within a few hours (`memory.resume_hours`), she picks up right where you left off.
@@ -273,7 +291,8 @@ StellaAI/
 ├── prompts/about_me.md     private notes about you (gitignored; start from about_me.example.md)
 ├── models/                 wake word model goes here (hey_stella.onnx)
 ├── stella/
-│   ├── listener.py         hands-free: always-on mic, wake, follow-up
+│   ├── listener.py         hands-free: always-on mic, wake, follow-up, barge-in
+│   ├── echo.py             echo canceller + speakers-vs-headphones detection
 │   ├── wake.py             "Hey Stella" model + name check
 │   ├── vad.py              Silero voice detector
 │   ├── audio.py            push-to-talk mic
