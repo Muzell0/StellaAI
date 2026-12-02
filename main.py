@@ -43,7 +43,8 @@ from stella.memory import ConversationLog, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.voices import planned_tags
-from stella.style import drop_repeats, is_assistant_ism, is_repeat, least_repeated, pick_greeting, scrub
+from stella.style import (drop_repeats, is_assistant_ism, is_copy, is_repeat, least_repeated, opening_words,
+                          pick_greeting, scrub)
 from stella.tools import ToolBox
 from stella.web import NullBus
 
@@ -146,6 +147,32 @@ class Stella:
                 self.speaker.say(sentence)
         self.speaker.wait()
 
+    COPY_NUDGE = ("You just started to repeat one of your earlier replies word for word. Don't. "
+                  "Answer what he just said, and nothing you've said before.")
+    GATE_WORDS = 6     # ~0.2s of tokens: enough to recognize a replay, too little to notice the wait
+
+    def _guarded_stream(self, user_text: str, earlier: list[str]):
+        """The brain's reply, but if its first few words are a replay of an earlier reply, it's
+        thrown away before anything is shown or spoken and she's asked once more, with a nudge.
+        Turns where a tool ran are never retried (a retry would run the tool twice)."""
+        stream = self.brain.stream_reply(user_text)
+        held: list[str] = []
+        for token in stream:
+            held.append(token)
+            if opening_words("".join(held)) >= self.GATE_WORDS or getattr(self.brain, "last_tool_calls", None):
+                break
+        else:
+            yield from held          # short reply: the normal repeat filter still checks it
+            return
+        if not getattr(self.brain, "last_tool_calls", None) and is_copy("".join(held), earlier):
+            stream.close()           # stops the brain mid-reply; this attempt never reaches history
+            if self.cfg.get("debug", {}).get("timings", True):
+                print("(she started replaying an earlier reply; asking again) ", end="", flush=True)
+            yield from self.brain.stream_reply(user_text, nudge=self.COPY_NUDGE)
+            return
+        yield from held
+        yield from stream
+
     def respond(self, user_text: str, t_heard: float, via: str = "voice") -> None:
         timings: dict[str, float] = {}
 
@@ -184,7 +211,7 @@ class Stella:
             return " ".join(keep)
 
         try:
-            for token in self.brain.stream_reply(user_text):
+            for token in self._guarded_stream(user_text, earlier):
                 timings.setdefault("token", time.perf_counter())
                 print(token, end="", flush=True)
                 reply.append(token)

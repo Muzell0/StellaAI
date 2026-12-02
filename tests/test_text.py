@@ -160,8 +160,8 @@ def test_bundling_for_slow_voices():
     for tok in "Bold, honestly. Dumb, but bold. At least eat first. Then sleep. Seriously though, go to bed tonight. ".split(" "):
         out += c.feed(tok + " ")
     out += c.flush()
-    assert out[0] == "Bold, honestly."                       # first full sentence right away, no comma split
-    assert out[1] == "Dumb, but bold. At least eat first. Then sleep."    # short ones bundled
+    assert out[0] == "Bold, honestly. Dumb, but bold."       # first chunk: ~2s of speech, not a lone "Bold."
+    assert out[1] == "At least eat first. Then sleep."       # second: half a bundle
     assert out[2] == "Seriously though, go to bed tonight."
     assert "".join(out).replace(" ", "") == "Bold,honestly.Dumb,butbold.Atleasteatfirst.Thensleep.Seriouslythough,gotobedtonight."
 

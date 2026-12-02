@@ -164,7 +164,7 @@ def test_uh_huh_replay():
             history += [{"role": "user", "content": "x"}, {"role": "assistant", "content": r}]
         last_tool_calls = []
 
-        def stream_reply(self, text):
+        def stream_reply(self, text, nudge=""):
             yield leg
 
     class Spk:

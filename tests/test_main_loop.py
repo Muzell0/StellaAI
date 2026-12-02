@@ -31,7 +31,7 @@ class FakeBrain:
         self.heard = []
         self.last_stats = {}
 
-    def stream_reply(self, text):
+    def stream_reply(self, text, nudge=""):
         self.heard.append(text)
         yield "Sure thing."
 
@@ -128,7 +128,7 @@ def test_repeated_line_is_not_spoken_again():
         history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": f"January. {leg}"}]
         last_tool_calls = []
 
-        def stream_reply(self, text):
+        def stream_reply(self, text, nudge=""):
             yield "Go to class. "
             yield leg
 
@@ -152,7 +152,7 @@ def _stella_with(reply_parts, history, tools_used=()):
             self.history = history
             self.last_tool_calls = []
 
-        def stream_reply(self, text):
+        def stream_reply(self, text, nudge=""):
             self.last_tool_calls = list(tools_used)
             yield from reply_parts
 
@@ -196,3 +196,65 @@ def test_empty_reply_is_flagged_not_silent(capsys):
     st.bus = type("B", (), {"emit": lambda self, kind, **d: events.append(kind)})()
     st.respond("hello?", 0.0)
     assert "empty reply" in capsys.readouterr().out and "error" in events
+
+
+def test_replayed_reply_is_caught_before_she_says_it():
+    """His 1:05 AM run: "I visited Rome and Naples" got the dog reply from two turns back, word for word."""
+    import main
+    dog = "[chuckle] Yeah, yeah. You're the kind of cool that makes your dog roll over and beg for a treat. Keep it up."
+    fresh = "Naples too? Then you've had real pizza, and everything here is a downgrade."
+
+    class Brain:
+        history = [{"role": "user", "content": "Im so cool"}, {"role": "assistant", "content": dog}]
+        last_tool_calls = []
+        nudges = []
+
+        def stream_reply(self, text, nudge=""):
+            self.nudges.append(nudge)
+            for w in (fresh if nudge else dog).split(" "):
+                yield w + " "
+
+    class Spk:
+        on_first_audio = None
+        bundle_chars = 110
+        fast_start = True
+        def __init__(self): self.said = []
+        def say(self, t): self.said.append(t)
+        def wait(self): pass
+
+    b, spk = Brain(), Spk()
+    main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, b, spk).respond("I visited Rome and Naples.", 0.0)
+    assert len(b.nudges) == 2 and b.nudges[1]                 # asked once more, with a nudge
+    assert " ".join(spk.said).split() == fresh.split()        # only the fresh reply is spoken
+    assert not any("dog" in s or "Yeah" in s for s in spk.said)
+
+
+def test_tool_turns_are_never_retried():
+    import main
+
+    class Brain:
+        history = [{"role": "assistant", "content": "Timer set for five minutes, starting right now."}]
+        last_tool_calls = []
+        calls = 0
+
+        def stream_reply(self, text, nudge=""):
+            Brain.calls += 1
+            self.last_tool_calls = [("set_timer", {"minutes": 5}, "ok")]
+            yield "Timer set for five minutes, starting right now. "
+
+    class Spk:
+        on_first_audio = None
+        said = []
+        def say(self, t): self.said.append(t)
+        def wait(self): pass
+
+    main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), Spk()).respond("5 min timer", 0.0)
+    assert Brain.calls == 1
+
+
+def test_filler_is_never_a_topic():
+    from stella.style import StyleTracker
+    h = []
+    for r in ("So, basically, you're a messenger of cool facts.", "Rome is old. So, basically, it's ancient."):
+        h += [{"role": "user", "content": "tell me something"}, {"role": "assistant", "content": r}]
+    assert "basically" not in StyleTracker("Angelo").note(h, "Yes, I visited Rome and Naples.")

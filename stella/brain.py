@@ -112,7 +112,7 @@ class Brain:
             prompt += "\n/no_think"  # Qwen3 soft switch, backup for servers without a think flag
         return prompt
 
-    def _messages(self, user_text: str) -> list[dict]:
+    def _messages(self, user_text: str, nudge: str = "") -> list[dict]:
         recent = self.history[-self.history_turns * 2:]
         if self.tools is not None and "get_time" in self.tools.tools:
             # She looks the time up with a tool when asked. Tagging every message with the time
@@ -126,20 +126,22 @@ class Brain:
         # A per-reply note about what she's been overusing goes right before his message, so the
         # cached part of the conversation (system prompt + older turns) never changes.
         note = self.style.note(recent, user_text) if self.style else ""
+        if nudge:
+            note = (note + " " + nudge).strip()
         tail = [{"role": "system", "content": note}] if note else []
         return [{"role": "system", "content": self._system_prompt()}] + dedupe_history(recent) + tail + [latest]
 
     # ------------------------------------------------------------------ public
 
-    def stream_reply(self, user_text: str) -> Iterator[str]:
+    def stream_reply(self, user_text: str, nudge: str = "") -> Iterator[str]:
         """Yields Stella's reply piece by piece as the model generates it.
 
         If the model asks to use a tool, the tool runs, its result goes back to the model, and the
         model continues; everything it says along the way is streamed out as one reply.
         """
-        messages = self._messages(user_text)
+        messages = self._messages(user_text, nudge)
         self.last_tool_calls = []
-        if self.tools is not None:            # tools that need to know what he just said (vault saves)
+        if self.tools is not None and not nudge:   # a retry is the same turn, not a new one
             self.tools.ctx.last_user_text = user_text
             self.tools.ctx.turn += 1
         reply: list[str] = []

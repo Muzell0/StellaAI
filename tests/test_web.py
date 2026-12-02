@@ -119,7 +119,7 @@ class ToolBrain:
     def __init__(self):
         self.on_tool, self.last_tool_calls, self.last_stats = None, [], {}
 
-    def stream_reply(self, text):
+    def stream_reply(self, text, nudge=""):
         self.on_tool("start", "search_notes", {"query": text}, "")
         result = '[1] Note "Studio/Studio Brief": Read this before any Roblox task.'
         self.last_tool_calls = [("search_notes", {"query": text}, result)]

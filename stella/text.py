@@ -80,6 +80,7 @@ _PAUSE_WORD = re.compile(
     re.IGNORECASE,
 )
 _PAUSE_MIN_WORDS = 5
+_SLOW_FIRST_MIN = 28   # slow voices: the first chunk should be about 2 seconds of speech
 
 
 class SentenceChunker:
@@ -137,9 +138,15 @@ class SentenceChunker:
         if self.bundle:
             out = []
             for s in sentences:
-                if not self.emitted and not out:      # the first piece goes out right away
-                    out.append(s)
-                    self.chunks += 1
+                if not self.emitted and not out:
+                    # The first piece goes out as soon as it's long enough to cover the next chunk's
+                    # render time ("Bold." alone is under a second of speech, then silence).
+                    self.pending.append(s)
+                    if len(" ".join(self.pending)) >= _SLOW_FIRST_MIN:
+                        out.append(" ".join(self.pending))
+                        self.pending = []
+                        self.chunks += 1
+                        self.emitted = True
                     continue
                 self.pending.append(s)
                 # Chunks grow: the second only needs to be ready by the time the (short) first one

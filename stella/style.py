@@ -87,6 +87,17 @@ def drop_repeats(text: str, earlier: list[str], n: int = 5) -> str:
 QUICK_REPLIES = ("Mm-hm?", "Yeah?", "Go on.", "I'm listening.")
 
 
+def is_copy(opening: str, earlier: list[str], n: int = 5) -> bool:
+    """Is she starting to replay an earlier reply word for word? Checked on the first several words,
+    before anything is spoken, so she can try again instead of saying it."""
+    g = _grams(opening, n)
+    return bool(g) and any(g & _grams(e, n) for e in earlier)
+
+
+def opening_words(text: str) -> int:
+    return len(_words(text))
+
+
 def least_repeated(sentences: list[str], earlier: list[str], n: int = 5, rng=random) -> str:
     """The most original sentence in these pieces. If even that one is a stuck line (mostly a repeat,
     and said in two or more earlier replies), a short neutral reply instead of the catchphrase."""
@@ -149,6 +160,11 @@ who why will with would yeah yes you you'd you'll you're you've your yours actua
 something thing things time back go going know let make need see think want way good bad
 anything everything nothing anyone everyone someone anyway gonna gotta kinda sorta pretty much""".split())
 # Words that come from doing her job (confirming a save, a timer, a search), not from dragging in a topic.
+# Filler she sprinkles everywhere. Never a topic ("he hasn't brought up 'basically'" was a real note).
+_FILLER = set("""basically honestly literally actually seriously probably definitely totally pretty kinda
+sorta anyway anyways maybe yeah yep nope huh hmm alright cool nice good great guess mean thing things stuff
+gonna wanna gotta lot lots bit way even ever never always also every much many thing""".split())
+
 _TOOL_WORDS = set("""vault note notes saved save saving timer timers minute minutes second seconds hour hours
 opened opening open search searched searching clock music song volume playing paused spotify app apps website
 browser stats gpu cpu memory remember conversation folder""".split())
@@ -200,7 +216,7 @@ class StyleTracker:
         topics = Counter()
         for r in low:
             for w in set(_WORD.findall(r)):
-                if len(w) >= 3 and w not in _STOP and w not in _TOOL_WORDS and w not in his_words and w not in names:
+                if len(w) >= 3 and w not in _STOP and w not in _FILLER and w not in _TOOL_WORDS and w not in his_words and w not in names:
                     topics[w] += 1
         dragged = [w for w, c in topics.most_common(3) if c >= 2]
         if dragged:
