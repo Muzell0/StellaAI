@@ -155,6 +155,7 @@ class Listener:
         self.strictness = 0          # goes up after a false alarm (she cut herself off for nothing)
         self._recent: collections.deque = collections.deque(maxlen=24)   # (frame, speech prob)
         self._speakers_seen = None
+        self._held_silence: float | None = None   # normal silence_seconds while hold-to-talk is held
 
     # ------------------------------------------------------------------ control (main thread)
 
@@ -186,6 +187,17 @@ class Listener:
             self.seg.vad.reset()
             if self.wake is not None:
                 self.wake.reset()
+
+    def hold(self, on: bool, silence_seconds: float = 3.0) -> None:
+        """Hold-to-talk (the keychain remote): while the button is held, a pause of up to
+        `silence_seconds` doesn't end what he's saying; letting go (finish()) does."""
+        with self._lock:
+            if on:
+                if self._held_silence is None:
+                    self._held_silence = self.seg.silence_seconds
+                self.seg.silence_seconds = max(silence_seconds, self._held_silence)
+            elif self._held_silence is not None:
+                self.seg.silence_seconds, self._held_silence = self._held_silence, None
 
     def false_alarm(self) -> None:
         """She stopped for nothing (it was her own voice, or a noise): be a little harder to cut in."""

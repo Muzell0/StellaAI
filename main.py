@@ -40,6 +40,7 @@ from stella.brain import Brain, format_stats
 from stella.config import ROOT, ConfigError, load_config
 from stella.knowledge import KnowledgeBase
 from stella.memory import ConversationLog, FactStore, Memory, VaultWriter
+from stella.remote import RemoteError, RemoteServer, remote_settings
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.voices import planned_tags
@@ -77,6 +78,8 @@ def is_own_echo(text: str, heard: str, unspoken: list[str]) -> bool:
     in_a_row = any(tuple(words[i:i + k]) in runs for i in range(len(words) - k + 1))
     return in_a_row and sum(w in hers for w in words) / len(words) >= 0.7
 
+
+REMOTE_LISTEN_SECONDS = 10.0   # after a remote press: how long she waits for you to start talking
 
 EXIT_WORDS = ("goodbye", "bye", "shut down", "shutdown", "power down", "exit", "quit")
 
@@ -588,7 +591,12 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         if sounds:
             st.speaker.chime(kind)
 
+    def unhold() -> None:
+        if hasattr(listener, "hold"):
+            listener.hold(False)
+
     def go_idle() -> None:
+        unhold()
         listener.idle()
         st.state("idle")
         status(f"(waiting for \"{st.name}\")")
@@ -600,6 +608,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     def handle(text: str, t_heard: float, via: str = "voice") -> bool:
         """Returns False when it's time to shut down."""
         listener.pause()
+        unhold()
         if is_exit(text, st.name):
             st.shutdown_line()
             return False
@@ -627,6 +636,28 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                     print(f"You (web): {payload}")
                 if payload and not handle(payload, time.perf_counter(), via="typed"):
                     return
+                continue
+
+            if kind == "remote":   # the keychain remote (stella/remote.py): wake, talk, release, stop
+                if st.cut_info is not None:      # the button cut her off mid-reply: keep only what she said
+                    info, st.cut_info = st.cut_info, None
+                    st.settle_cut(info)
+                if payload == "release":         # hold-to-talk let go: send it now
+                    if getattr(listener, "finish", None) and listener.finish():
+                        status("(remote: done talking)")
+                    unhold()
+                    continue
+                if payload == "stop":
+                    status("(remote: stop)")
+                    chime("sleep")
+                    go_idle()
+                    continue
+                listener.pause()
+                chime("wake")
+                if payload == "talk" and hasattr(listener, "hold"):
+                    listener.hold(True)          # pauses don't end it while the button is held
+                listen(REMOTE_LISTEN_SECONDS)
+                status("listening... (remote" + (": let go when you're done)" if payload == "talk" else ")"))
                 continue
 
             if kind == "listen":   # the page's mic button: tap to talk, tap again to send (or cancel)
@@ -895,6 +926,27 @@ def main() -> int:
 
     hands_free = not args.text and not args.ptt and cfg["wake"].get("mode", "auto") != "off"
 
+    # ---- keychain remote (off by default): an ESP32 button on your Wi-Fi can wake her, hold-to-talk, stop
+    remote = None
+    rsettings = remote_settings(cfg)
+    if rsettings is not None:
+        if not hands_free:
+            print("[boot] remote: only works hands-free (not with --text or --ptt), so it's off")
+        else:
+            def remote_press(action: str) -> None:
+                if action in ("wake", "talk", "stop"):
+                    st.interrupt("remote")       # mid-reply? she stops now (does nothing otherwise)
+                inbox.put(("remote", action))
+
+            try:
+                remote = RemoteServer(rsettings, remote_press, status=lambda: {"state": st.bus.state})
+                remote.start()
+                lan = "your home network" if remote.host == "0.0.0.0" else remote.host
+                print(f"[boot] remote: listening on port {remote.port} ({lan}; token required)")
+            except (RemoteError, OSError) as e:
+                print(f"[boot] remote: off ({e})")
+                remote = None
+
     print(f"\n  ==== {name} online ====")
     print("  Say or type 'goodbye' to shut down. Ctrl+C to force quit.")
     if web is not None:
@@ -920,6 +972,8 @@ def main() -> int:
         run_push_to_talk(st, stt)
 
     st.state("offline")
+    if remote is not None:
+        remote.stop()
     if web is not None:
         time.sleep(0.3)  # let the page hear "offline"
         web.stop()

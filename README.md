@@ -109,6 +109,8 @@ Out of the box she uses the **name check** (Whisper listens for her name). For a
 
 Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mode.
 
+**Keychain remote (optional):** a one-button ESP32 remote on your Wi-Fi can wake her (click), hold-to-talk, or make her stop (double-click). It's off by default, needs a token you make with `python scripts/remote_token.py`, and only answers your home network. Parts, wiring, sketch, and setup: [hardware/esp32_remote/README.md](hardware/esp32_remote/README.md).
+
 ### Things she can do
 
 | Say something like | Tool |
@@ -317,6 +319,7 @@ StellaAI/
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
+│   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
 │   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
 ├── voices/                 voice clips for Chatterbox to clone (WAVs gitignored)
 ├── scripts/
@@ -324,7 +327,9 @@ StellaAI/
 │   ├── voice_test.py       voice bake-off: same lines, every engine, timed
 │   ├── voice_audition.py   audition cloned voices for Chatterbox
 │   ├── voice_server.py     Chatterbox's voice server (runs in .venv-voice; Stella starts it)
-│   └── transcribe_videos.py  turn a folder/zip of videos into one transcript
+│   ├── transcribe_videos.py  turn a folder/zip of videos into one transcript
+│   └── remote_token.py     make a token for the keychain remote
+├── hardware/esp32_remote/  the keychain remote: ESP32 sketch + setup notes
 ├── tests/                  run with: python -m pytest
 └── docs/                   ROADMAP.md, VOICES.md, WAKE_WORD.md
 ```
