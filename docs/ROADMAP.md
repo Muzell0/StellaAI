@@ -29,7 +29,7 @@
 ## Phase 3: Tools (Stella actually does stuff) (in progress)
 - [x] Tool-calling loop in the brain (Ollama native tools, multi-round)
 - [x] Timers with spoken alerts, list and cancel (time and date were already in the prompt)
-- [ ] Alarms at a clock time
+- [x] Alarms at a clock time ("wake me at 7:30", list and cancel, saved so they survive a restart, shown on her page)
 - [x] Open apps (Start Menu, Store apps, desktop shortcuts, custom aliases) and websites, Google search
 - [x] PC stats: CPU/RAM, GPU temp/usage/VRAM/power, disk, battery, uptime
 - [ ] Weather
@@ -41,7 +41,7 @@
 - [x] Conversation log she can search, and resuming after a restart
 - [x] Save notes to the vault (ask / auto / off), only ever new notes in her own folder
 - [x] How she talks: character bible (prompts/stella_examples.md), assistant-speak scrubbing, repetition notes, time-aware greetings, numbers spoken naturally, real laughs/sighs with Chatterbox Turbo
-- [ ] Long-term memory file of facts about the user
+- [x] Long-term memory file of facts about the user (remember / forget / list, data/facts.md, capped, in her prompt)
 - [x] Search and read personal notes (any number of Obsidian vaults or .md folders, read-only, BM25, live refresh)
 - [ ] Semantic search over notes (embeddings) on top of keyword search
 - [ ] End-of-session summaries (offer to save tonight's chat as a note)

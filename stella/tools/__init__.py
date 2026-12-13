@@ -21,9 +21,10 @@ from __future__ import annotations
 import importlib
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Optional
 
-TOOL_MODULES = ["timers", "apps", "system", "media", "notes", "memory"]
+TOOL_MODULES = ["timers", "alarms", "apps", "system", "media", "notes", "memory"]
 
 
 @dataclass
@@ -38,16 +39,19 @@ class Tool:
 _REGISTRY: dict[str, Tool] = {}
 
 
-def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None):
-    """Decorator that registers a function as a tool. The function gets (ctx, **arguments)."""
+def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None,
+         group: str | None = None):
+    """Decorator that registers a function as a tool. The function gets (ctx, **arguments).
+    The tool's group (what tools.groups in config.yaml turns on or off) is its file's name,
+    unless `group` says otherwise (alarms live with the timers, for example)."""
     def wrap(func):
-        group = func.__module__.rsplit(".", 1)[-1]
+        tool_group = group or func.__module__.rsplit(".", 1)[-1]
         _REGISTRY[name] = Tool(
             name=name,
             description=description,
             parameters={"type": "object", "properties": properties or {}, "required": required or []},
             func=func,
-            group=group,
+            group=tool_group,
         )
         return func
     return wrap
@@ -55,18 +59,19 @@ def tool(name: str, description: str, properties: dict | None = None, required: 
 
 @dataclass
 class ToolContext:
-    """What tools can use: settings, and a way to make Stella speak later (timers)."""
+    """What tools can use: settings, and a way to make Stella speak later (timers, alarms)."""
     config: dict = field(default_factory=dict)
     announce: Callable[[str], None] = lambda text: print(f"\n[{text}]")
     knowledge: Optional[Any] = None   # KnowledgeBase for the notes tools (None = no notes connected)
     memory: Optional[Any] = None      # stella.memory.Memory: past conversations + vault saves
     last_user_text: str = ""          # what he just said (the vault-save "yes" check reads this)
     turn: int = 0                     # counts his messages
+    data_dir: Optional[Path] = None   # where tools keep small private files (data/, gitignored). None = nothing saved
 
 
 class ToolBox:
     def __init__(self, tools_cfg: dict | None = None, announce: Callable[[str], None] | None = None,
-                 knowledge: Any = None, memory: Any = None) -> None:
+                 knowledge: Any = None, memory: Any = None, data_dir: Path | str | None = None) -> None:
         tools_cfg = tools_cfg or {}
         self.enabled = bool(tools_cfg.get("enabled", True))
         groups = set(tools_cfg.get("groups") or TOOL_MODULES)
@@ -84,12 +89,23 @@ class ToolBox:
         hidden = memory.hidden_tools() if memory is not None else set()
         self.tools = ({n: t for n, t in _REGISTRY.items() if t.group in groups and n not in hidden}
                       if self.enabled else {})
-        self.ctx = ToolContext(config=tools_cfg, knowledge=knowledge, memory=memory)
+        self.ctx = ToolContext(config=tools_cfg, knowledge=knowledge, memory=memory,
+                               data_dir=Path(data_dir) if data_dir else None)
+        self._alarms = "set_alarm" in self.tools
+        if self._alarms:
+            from . import alarms
+            self.missed_alarms = alarms.attach(self.ctx)   # loads saved alarms (from before a restart)
+        else:
+            self.missed_alarms = []
         if announce is not None:
-            self.ctx.announce = announce
+            self.set_announcer(announce)
 
     def set_announcer(self, announce: Callable[[str], None]) -> None:
         self.ctx.announce = announce
+        if self._alarms:
+            # Saved alarms start ringing only now, so one that comes due during boot is spoken, not just printed.
+            from . import alarms
+            alarms.start()
 
     def schemas(self) -> list[dict]:
         return [

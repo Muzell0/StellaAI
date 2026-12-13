@@ -98,7 +98,7 @@ tts:
 
 tools:
   enabled: true
-  groups: [timers, apps, system, media]   # remove one to turn that group off
+  groups: [timers, apps, system, media]   # remove one to turn that group off (timers includes alarms and the clock)
   apps:                                   # your own app shortcuts: "what you say": path, URL, or app link
     # my notes: C:\Users\angelo\Documents\notes.txt
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
@@ -114,6 +114,9 @@ memory:
   vault_saves: ask                # ask = she offers to save things to your vault and waits for a yes
                                   # auto = she decides herself and tells you. off = she never writes to your vault.
   vault_folder: Stella            # the ONLY folder she ever writes in (inside your first knowledge source)
+  facts: true                     # "remember that I lift on Mondays": short facts about you in data/facts.md (never pushed),
+                                  # added to her prompt so she just knows them. Edit that file by hand any time.
+  max_facts: 40                   # cap, so they never crowd out the conversation (~1,000 tokens at most)
 
 web:
   enabled: true                   # Stella's page in your browser (hands-free mode)

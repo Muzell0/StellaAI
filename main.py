@@ -39,7 +39,7 @@ except ModuleNotFoundError:
 from stella.brain import Brain, format_stats
 from stella.config import ROOT, ConfigError, load_config
 from stella.knowledge import KnowledgeBase
-from stella.memory import ConversationLog, Memory, VaultWriter
+from stella.memory import ConversationLog, FactStore, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.voices import planned_tags
@@ -796,17 +796,27 @@ def main() -> int:
             writer = VaultWriter(knowledge.sources[0][1], folder=str(mcfg.get("vault_folder", "Stella")))
         except ValueError as e:
             print(f"[boot] vault saves off: {e}")
-    memory = Memory(log, writer, str(mcfg.get("vault_saves", "ask")))
+    facts = FactStore(ROOT / "data" / "facts.md", max_facts=int(mcfg.get("max_facts", 40) or 40)) \
+        if mcfg.get("facts", True) else None
+    memory = Memory(log, writer, str(mcfg.get("vault_saves", "ask")), facts=facts)
     if knowledge:
         knowledge.refresh()
         st_ = knowledge.stats()
         print(f"[boot] notes: {', '.join(st_['sources'])} ({st_['notes']} notes; {memory.describe()})")
-    toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge, memory=memory)
+    toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge, memory=memory, data_dir=ROOT / "data")
     if toolbox.tools:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
+    if toolbox.missed_alarms:
+        print(f"[boot] alarms: went off while Stella was closed (missed): {', '.join(toolbox.missed_alarms)}")
+    if facts is not None:
+        known = len(facts.all())
+        print(f"[boot] memory: {known} fact{'s' if known != 1 else ''} about you (data/facts.md)"
+              + (f", over the {facts.max_facts} limit, so only the first {facts.max_facts} are used"
+                 if known > facts.max_facts else ""))
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
     brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
     brain.extra_prompt = voice_prompt(planned_tags(cfg["tts"]))   # can her voice laugh or sigh?
+    brain.facts = facts                                             # what he asked her to remember
     if log is not None and float(mcfg.get("resume_hours", 6)) > 0:
         brain.history = log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, float(mcfg.get("resume_hours", 6)))
         if brain.history:
@@ -840,8 +850,13 @@ def main() -> int:
     bus, web = None, None
     webcfg = cfg.get("web", {}) or {}
     if webcfg.get("enabled", True) and not args.no_web and not args.ptt:
+        from stella.tools.alarms import active as active_alarms
         from stella.tools.timers import active as active_timers
         from stella.web import Bus, LevelMeter, WebServer
+
+        def countdowns() -> list:
+            """Timers and alarms together, soonest first, for the page's Timers box."""
+            return sorted(active_timers() + active_alarms(), key=lambda t: t["ends_at"])
 
         bus = Bus()
 
@@ -852,11 +867,11 @@ def main() -> int:
                     # Obsidian vault name, so the page can open a cited note in Obsidian (one vault only)
                     "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
                              if knowledge and len(knowledge.sources) == 1 else None,
-                    "tools": list(toolbox.tools), "timers": active_timers(),
+                    "tools": list(toolbox.tools), "timers": countdowns(),
                     "model": cfg["llm"].get("model"), "theme": webcfg.get("theme", "eye"),
                     "voice": speaker.engine_name}
 
-        web = WebServer(webcfg, bus, inbox, hello=hello, timers=active_timers)
+        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns)
         try:
             web.start()
             print(f"[boot] web page: {web.url}")

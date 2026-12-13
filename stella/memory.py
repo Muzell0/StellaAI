@@ -13,11 +13,17 @@ Two parts:
    - ask:  she proposes it and saves only after you say yes (checked in code, not just the prompt)
    - auto: she decides herself and tells you she saved it
    - off:  she never writes to your vault
+
+3. Facts about you (optional, on by default). "Remember that I lift on Mondays" becomes one line in
+   data/facts.md, and every line there goes into her prompt, so she just knows it from then on.
+   It's a plain list you can edit by hand. Capped (memory.max_facts) so it never crowds out the
+   conversation. Like everything in data/, it never leaves your computer.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from datetime import datetime
@@ -148,12 +154,169 @@ class VaultWriter:
             f.write(f"- [[{stem}]]\n")
 
 
+# ---------------------------------------------------------------------------- facts about him
+
+FACT_CHARS = 160           # one fact is a sentence, not a note (notes go to the vault)
+PROMPT_CHARS = 4000        # hard ceiling on what facts can add to her prompt (~1,000 tokens)
+_FACT_LINE = re.compile(r"^\s*[-*]\s+(.+?)\s*$")
+_FILLER = {"that", "the", "a", "an", "my", "i", "he", "his", "is", "are", "am", "about", "to", "on", "of", "in",
+           "and", "fact", "thing", "one", "remember", "forget", "me"}
+
+
+def _key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+def _stem(w: str) -> str:
+    """Rough word root, so "lifting", "lifts" and "lift" all match."""
+    if len(w) > 5 and w.endswith("ing"):
+        return w[:-3]
+    if len(w) > 4 and w.endswith("ed"):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
+def _stems(text: str) -> set[str]:
+    return {_stem(w) for w in _key(text).split() if w not in _FILLER}
+
+
+def clean_fact(text: str) -> str:
+    t = re.sub(r"\s+", " ", str(text or "")).strip().lstrip("-* ").strip()
+    t = re.sub(r"^(please\s+)?(remember|note)\s+(that\s+)?", "", t, flags=re.I)
+    t = re.sub(r"^that\s+", "", t, flags=re.I).strip()
+    if t and t[0].islower():
+        t = t[0].upper() + t[1:]
+    if t and t[-1] not in ".!?":
+        t += "."
+    return t
+
+
+class FactStore:
+    """Short facts about him, one per line in a markdown file (data/facts.md).
+
+    The file is the source of truth: she re-reads it whenever it changes, so editing it by hand
+    works, even while she's running."""
+
+    HEADER = ("# What Stella remembers about you\n\n"
+              "One fact per line, each starting with \"- \". Edit or delete lines any time; she picks up\n"
+              "changes on her next reply. This file stays on your computer (data/ is never pushed).\n\n")
+
+    def __init__(self, path: Path, max_facts: int = 40) -> None:
+        self.path = Path(path)
+        self.max_facts = max(1, int(max_facts or 40))
+        self._facts: list[str] = []
+        self._stamp: tuple[float, int] | None = None
+
+    # -- reading and writing the file
+
+    def all(self) -> list[str]:
+        try:
+            st = self.path.stat()
+            stamp = (st.st_mtime, st.st_size)
+        except OSError:
+            self._facts, self._stamp = [], None
+            return []
+        if stamp != self._stamp:
+            try:
+                lines = self.path.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeDecodeError) as e:
+                print(f"[memory] couldn't read {self.path}: {e}")
+                return list(self._facts)
+            self._facts = [m.group(1) for m in map(_FACT_LINE.match, lines) if m and m.group(1).strip()]
+            self._stamp = stamp
+        return list(self._facts)
+
+    def _write(self, facts: list[str]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(self.HEADER + "".join(f"- {f}\n" for f in facts), encoding="utf-8")
+        os.replace(tmp, self.path)   # all or nothing: a crash mid-write never loses the list
+        self._facts, self._stamp = list(facts), None
+
+    # -- what the tools do
+
+    def find(self, which: str) -> list[str]:
+        """The facts that best match a description ("the gym one", "Mondays"). Several if it's a tie."""
+        facts = self.all()
+        k = _key(which)
+        exact = [f for f in facts if k and k in _key(f)]
+        if exact:
+            return exact
+        want = _stems(which)
+        if not want:
+            return []
+        scored = [(len(want & _stems(f)), f) for f in facts]
+        best = max((s for s, _ in scored), default=0)
+        return [f for s, f in scored if s == best] if best else []
+
+    def add(self, fact: str, replaces: str = "") -> str:
+        fact = clean_fact(fact)
+        if len(fact) < 3:
+            raise ValueError("there's no fact to remember")
+        if len(fact) > FACT_CHARS:
+            raise ValueError(f"that's too long for a fact (keep it to one short sentence, under {FACT_CHARS} "
+                             "characters). Longer things belong in a vault note")
+        facts = self.all()
+        dropped = ""
+        if replaces:
+            old = self.find(replaces)
+            if len(old) == 1:
+                facts.remove(old[0])
+                dropped = old[0]
+        if any(_key(f) == _key(fact) for f in facts):
+            if dropped:
+                self._write(facts)
+            return "already"
+        if len(facts) >= self.max_facts:
+            raise ValueError(f"your memory of him is full ({self.max_facts} facts). Tell him, and ask which one "
+                             "to forget first")
+        if sum(len(f) + 3 for f in facts) + len(fact) > PROMPT_CHARS:
+            raise ValueError("your memory of him is full. Tell him, and ask which fact to forget first")
+        facts.append(fact)
+        self._write(facts)
+        return dropped or "added"
+
+    def forget(self, which: str) -> list[str]:
+        """Removes the fact that matches. 'all' clears the list (a copy is kept in facts.bak.md)."""
+        facts = self.all()
+        if _key(which) in ("all", "everything", "all of them", "all facts", "everything about me"):
+            if facts:
+                bak = self.path.with_name(self.path.stem + ".bak.md")
+                bak.write_text(self.HEADER + "".join(f"- {f}\n" for f in facts), encoding="utf-8")
+                self._write([])
+            return facts
+        hits = self.find(which)
+        if len(hits) != 1:
+            raise LookupError(hits)
+        facts.remove(hits[0])
+        self._write(facts)
+        return hits
+
+    def prompt_block(self, user: str = "him") -> str:
+        """The compact list that goes into her system prompt (empty if there's nothing)."""
+        facts, out, used = self.all(), [], 0
+        for f in facts[: self.max_facts]:
+            f = f[:FACT_CHARS]
+            if used + len(f) + 3 > PROMPT_CHARS:
+                break
+            out.append(f"- {f}")
+            used += len(f) + 3
+        if not out:
+            return ""
+        return (f"Things {user} asked you to remember (true unless he tells you otherwise; use them when they "
+                "fit, never recite the list):\n" + "\n".join(out))
+
+
 # ---------------------------------------------------------------------------- the bundle tools use
 
 class Memory:
-    def __init__(self, log: ConversationLog | None, writer: VaultWriter | None, mode: str = "ask") -> None:
+    def __init__(self, log: ConversationLog | None, writer: VaultWriter | None, mode: str = "ask",
+                 facts: FactStore | None = None) -> None:
         self.log = log
         self.writer = writer
+        self.facts = facts
         self.mode = mode if mode in MODES else "ask"
         if writer is None:
             self.mode = "off"
@@ -164,6 +327,8 @@ class Memory:
         hide = set()
         if self.log is None:
             hide.add("search_conversations")
+        if self.facts is None:
+            hide |= {"remember_fact", "forget_fact", "list_facts"}
         if self.mode == "off":
             hide |= {"save_to_vault", "confirm_vault_save"}
         elif self.mode == "auto":
