@@ -972,11 +972,11 @@ def main() -> int:
         run_push_to_talk(st, stt)
 
     st.state("offline")
-    if remote is not None:
-        remote.stop()
     if web is not None:
         time.sleep(0.3)  # let the page hear "offline"
         web.stop()
+    if remote is not None:
+        remote.stop()
     speaker.close()
     print(f"  ==== {name} offline ====")
     return 0
