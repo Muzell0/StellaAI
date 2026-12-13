@@ -102,6 +102,11 @@ tools:
   apps:                                   # your own app shortcuts: "what you say": path, URL, or app link
     # my notes: C:\Users\angelo\Documents\notes.txt
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
+  pulsar:                                 # Pulsar, your music player: "play X", pause, skip, what's playing, volume
+    enabled: false                        # off by default. Turn on in config.local.yaml
+    url: http://127.0.0.1:8765            # Pulsar's address (host and port from pulsar.toml)
+                                          # Her own page also defaults to 8765: running both on one PC? set web.port: 8766
+    token_env: PULSAR_TOKEN               # only if Pulsar runs on another PC with a token: PULSAR_TOKEN=... in .env
 
 knowledge:
   # Folders of notes Stella can search and read (read-only): Obsidian vaults or any folder of .md files.

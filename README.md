@@ -121,10 +121,26 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "Open YouTube" / "look up RTX 4080 laptop temps" | open websites, Google search |
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
+| "Play Blinding Lights" / "put on something chill" / "what's playing?" / "skip this" | Pulsar, your music player (once you turn it on, below) |
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
 | "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
+
+### Pulsar (your music player)
+
+If you run [Pulsar](https://github.com/Muzell0/Pulsar), she can drive it: play a song, artist, or vibe ("play something chill, and keep it going"), queue something next, pause, skip, go back, set Pulsar's volume, look songs up without playing them, and tell you what's on. Turn it on in `config.local.yaml`:
+
+```yaml
+tools:
+  pulsar:
+    enabled: true
+    url: http://127.0.0.1:8765   # host and port from pulsar.toml
+web:
+  port: 8766                     # Pulsar and her page both default to 8765, so move one
+```
+
+The boot log says `[boot] music: connected to Pulsar 0.9.8 ...` (or that it isn't running yet; she'll reach it once it is). Songs play on the Pulsar tab you opened last. Pulsar on another PC with a token set? Put `PULSAR_TOKEN=...` in `.env`, never in a config file.
 
 ### Talking over her (barge-in)
 

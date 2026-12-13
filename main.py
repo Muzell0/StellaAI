@@ -806,6 +806,12 @@ def main() -> int:
     toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge, memory=memory, data_dir=ROOT / "data")
     if toolbox.tools:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
+    if "pulsar_play" in toolbox.tools:
+        from stella.tools import pulsar
+        print(f"[boot] music: {pulsar.check(cfg['tools'])}")
+        clash = pulsar.port_clash(cfg)
+        if clash:
+            print(f"[boot] music: {clash}")
     if toolbox.missed_alarms:
         print(f"[boot] alarms: went off while Stella was closed (missed): {', '.join(toolbox.missed_alarms)}")
     if facts is not None:
