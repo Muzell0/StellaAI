@@ -73,6 +73,7 @@ class Brain:
             ex_file = ROOT / ex_file
         self.examples = clean_pasted(ex_file.read_text(encoding="utf-8")).strip() if ex_file.exists() else ""
         self.extra_prompt = ""      # added by main, e.g. what her voice can do ([laugh], [sigh])
+        self.facts = None           # stella.memory.FactStore: facts he asked her to remember (set by main)
         self.style = StyleTracker(self.user_name) if llm_cfg.get("style_notes", True) else None
 
         self.tools = tools if (tools is not None and getattr(tools, "tools", None)) else None
@@ -108,6 +109,11 @@ class Brain:
         if self.about:
             prompt += (f"\n\nWhat you know about {self.user_name} (use it naturally when it's relevant, "
                        f"never recite it back like a list):\n{self.about}")
+        # Last, so remembering something new only changes the end of the prompt and the server can
+        # keep reusing everything above it.
+        facts = self.facts.prompt_block(self.user_name) if self.facts is not None else ""
+        if facts:
+            prompt += "\n\n" + facts
         if self.disable_thinking:
             prompt += "\n/no_think"  # Qwen3 soft switch, backup for servers without a think flag
         return prompt

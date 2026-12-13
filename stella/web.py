@@ -8,7 +8,7 @@ How it works, no extra packages:
                    your messages, her reply word by word, tool cards, timer alerts, audio levels
 - POST /api/send   type a message (goes into the same queue as your voice)
 - POST /api/listen like saying "Hey Stella": chime and listen
-- GET  /api/timers running timers, for the countdowns
+- GET  /api/timers running timers and upcoming alarms, for the countdowns
 
 Safety: it only listens on 127.0.0.1, and POSTs need a custom header plus a matching Origin,
 so a random website you visit can't send commands to Stella through your browser.

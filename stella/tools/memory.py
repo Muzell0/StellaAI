@@ -1,4 +1,5 @@
-"""Memory tools: search past conversations, and save things to his vault (her folder only).
+"""Memory tools: search past conversations, save things to his vault (her folder only), and
+remember short facts about him (data/facts.md, which goes into her prompt).
 
 Which of these the LLM sees depends on memory.vault_saves (ask / auto / off). In "ask" mode the
 save only happens after he actually says yes: the check is here in code, not just in the prompt.
@@ -9,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from ..memory import asked_to_save, is_yes
+from ..memory import asked_to_save, clean_fact, is_yes
 from . import tool
 
 SNIPPET = 420
@@ -64,7 +65,8 @@ def _do_save(mem, title, content, tags) -> str:
 @tool(
     "save_to_vault",
     "Save something worth keeping to his Obsidian vault as a new note: a decision, a plan, an idea, something "
-    "he asked you to remember, or a summary of this conversation when he asks. Don't use it for small talk. "
+    "he asked you to note down, or a summary of this conversation when he asks. Don't use it for small talk, "
+    "or for a one-line fact about him (that's remember_fact). "
     "Write the content as a tidy markdown note in his words (short bullet points are good). The result tells "
     "you whether you need to ask him first.",
     {
@@ -103,3 +105,83 @@ def confirm_vault_save(ctx) -> str:
         return "error: he hasn't said yes. Don't save it unless he agrees."
     title, content, tags = mem.pending
     return _do_save(mem, title, content, tags)
+
+
+# ---------------------------------------------------------------------------- facts about him
+
+def _facts(ctx):
+    mem = ctx.memory
+    return getattr(mem, "facts", None) if mem is not None else None
+
+
+@tool(
+    "remember_fact",
+    "Remember a short fact about him for good: a preference, a routine, a person in his life, something about "
+    "his setup ('remember that I lift on Mondays'). Use it when he asks you to remember something about himself. "
+    "It goes into your memory and you'll just know it from then on. Longer things (plans, ideas, notes) go to "
+    "the vault instead.",
+    {
+        "fact": {"type": "string",
+                 "description": "One short sentence about him, like 'He lifts on Mondays.' or 'His dog is Luna.'"},
+        "replaces": {"type": "string",
+                     "description": "Only if this updates something you already remember (he lifts on Tuesdays "
+                                    "now): a few words from the old fact, so it gets swapped out. Otherwise empty."},
+    },
+    required=["fact"],
+)
+def remember_fact(ctx, fact: str = "", replaces: str = "") -> str:
+    facts = _facts(ctx)
+    if facts is None:
+        return "error: remembering facts is turned off"
+    try:
+        result = facts.add(str(fact or ""), str(replaces or ""))
+    except ValueError as e:
+        return f"error: {e}"
+    except OSError as e:
+        return f"error: couldn't write the memory file ({e})"
+    if result == "already":
+        return "You already remember that. Tell him so in a few words."
+    if result != "added":
+        return f"Updated: you now remember '{clean_fact(fact)}' instead of '{result}'. Tell him in a few words."
+    return "Remembered. Tell him in a few words, talking to him (\"got it\"), without repeating the whole fact."
+
+
+@tool(
+    "forget_fact",
+    "Forget one fact you remember about him, when he asks ('forget that I lift on Mondays'). 'all' forgets "
+    "everything, only if he clearly asked for that.",
+    {"which": {"type": "string", "description": "A few words from the fact to forget, or 'all'"}},
+    required=["which"],
+)
+def forget_fact(ctx, which: str = "") -> str:
+    facts = _facts(ctx)
+    if facts is None:
+        return "error: remembering facts is turned off"
+    if not str(which or "").strip():
+        return "error: say which fact to forget"
+    try:
+        gone = facts.forget(str(which))
+    except LookupError as e:
+        hits = e.args[0] if e.args else []
+        if not hits:
+            return f"error: you don't remember anything matching '{which}'"
+        return "error: that matches more than one fact. Ask him which: " + " / ".join(hits)
+    except OSError as e:
+        return f"error: couldn't write the memory file ({e})"
+    if not gone:
+        return "There was nothing to forget."
+    if len(gone) > 1:
+        return f"Forgot all {len(gone)} facts. Tell him in a few words."
+    return f"Forgot: {gone[0]} Tell him in a few words."
+
+
+@tool("list_facts", "List the facts you remember about him, when he asks what you know or remember about him.")
+def list_facts(ctx) -> str:
+    facts = _facts(ctx)
+    if facts is None:
+        return "error: remembering facts is turned off"
+    items = facts.all()
+    if not items:
+        return "You don't have any facts about him saved yet."
+    return (f"You remember {len(items)} thing{'s' if len(items) != 1 else ''} (sum them up naturally, don't read "
+            "them like a list): " + " ".join(items))

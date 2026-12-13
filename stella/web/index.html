@@ -184,7 +184,7 @@ body.ascii #hints span,body.ascii #toast{font-family:var(--mono)}
     <div><b id="sT">–</b><span>tools</span></div>
     <div><b id="sR">0</b><span>timers</span></div>
   </div>
-  <div class="sec" id="timersec" hidden><h4>Timers</h4><div id="timers"></div></div>
+  <div class="sec" id="timersec" hidden><h4 id="timerhead">Timers</h4><div id="timers"></div></div>
   <div class="sec" id="wakesec" hidden>
     <h4>Wake word</h4>
     <div id="wakebar"><div id="wakefill"></div><div id="wakemark"></div></div>
@@ -316,6 +316,10 @@ const TOOL_LABEL = {
   search_conversations: a => `Remembered: ${a.query || ""}`,
   save_to_vault: (a, r) => (/^Not saved yet/.test(r || "") ? "Offered to save: " : "Saved: ") + (a.title || "a note"),
   confirm_vault_save: () => "Saved to your vault",
+  set_alarm: a => `Set an alarm: ${a.time || ""}${a.day ? " " + a.day : ""}`, list_alarms: () => "Checked alarms",
+  cancel_alarm: () => "Cancelled an alarm",
+  remember_fact: a => `Remembered: ${a.fact || ""}`, forget_fact: a => `Forgot: ${a.which || ""}`,
+  list_facts: () => "Checked what she remembers",
   open_website: a => `Opened ${a.url || "a site"}`, web_search: a => `Searched the web: ${a.query || ""}`,
   pc_stats: () => "Checked PC stats", media_control: a => `Media: ${a.action || ""}`,
 };
@@ -350,7 +354,17 @@ function renderTimers() {
   S.timers = S.timers.filter(t => t.ends_at > now - 1);
   $("sR").textContent = S.timers.length;
   $("timersec").hidden = !S.timers.length;
+  const alarms = S.timers.filter(t => t.kind === "alarm").length;
+  $("timerhead").textContent = !alarms ? "Timers" : alarms === S.timers.length ? "Alarms" : "Timers and alarms";
   $("timers").innerHTML = S.timers.map(t => {
+    if (t.kind === "alarm") {        // alarms show the clock time they go off, not a countdown
+      const at = new Date(t.ends_at * 1000), today = new Date();
+      const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - today.setHours(0, 0, 0, 0)) / 864e5);
+      const day = days === 0 ? "today" : days === 1 ? "tomorrow"
+                : at.toLocaleDateString([], days < 7 ? {weekday: "short"} : {month: "short", day: "numeric"});
+      const clock = at.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+      return `<div class="timer"><b>${esc(clock)}</b><span>${esc(t.name)}, ${esc(day)}</span></div>`;
+    }
     const left = Math.max(0, Math.round(t.ends_at - now));
     const h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), s = left % 60;
     const clock = h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
@@ -444,7 +458,7 @@ function onEvent(e) {
       if (e.phase === "start") b._tools.push({name: e.name, args: e.args, running: true});
       else { const t = b._tools.find(t => t.running && t.name === e.name); if (t) Object.assign(t, {running: false, result: e.result}); }
       renderTools(b, b._tools); scrollDown();
-      if (e.phase === "done" && /timer/.test(e.name)) refreshTimers();
+      if (e.phase === "done" && /timer|alarm/.test(e.name)) refreshTimers();
       break;
     }
     case "reply": {

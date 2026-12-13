@@ -21,7 +21,8 @@ from stella.tools import apps, media, timers  # noqa: E402
 def test_toolbox_schemas_and_groups():
     box = ToolBox({"groups": ["timers"]})
     names = {s["function"]["name"] for s in box.schemas()}
-    assert names == {"set_timer", "list_timers", "cancel_timer", "get_time"}
+    assert names == {"set_timer", "list_timers", "cancel_timer", "get_time",
+                     "set_alarm", "list_alarms", "cancel_alarm"}     # alarms live in the timers group
     assert ToolBox({"enabled": False}).schemas() == []
 
 

@@ -9,7 +9,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
                               starts talking before she's done thinking
 ```
 
-> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, uses tools (timers, apps, sites, PC stats, media), remembers your conversations, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs). Next up: interrupting her mid-sentence (barge-in). See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, uses tools (timers, alarms, apps, sites, PC stats, media), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs). Next up: interrupting her mid-sentence (barge-in). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it's built
 
@@ -20,9 +20,9 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 | Speech-to-text | Turns audio into text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the GPU |
 | Brain | Decides what to say | Any OpenAI-compatible local server: [Ollama](https://ollama.com), KoboldCpp, LM Studio |
 | Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) by default (fast, clean); [Chatterbox](https://github.com/resemble-ai/chatterbox) for a more human voice that can laugh and sigh; ElevenLabs or any OpenAI-style voice server. See [docs/VOICES.md](docs/VOICES.md) |
-| Hands | Does things: timers, apps, sites, PC stats, media | Ollama tool calling + small Python tools in `stella/tools/` |
-| Memory | Remembers your chats, searches your notes, saves new ones | A private conversation log, plus any Obsidian vault or `.md` folders you connect |
-| Her page | See and type to her, timers, her eyes | A local web page (`http://127.0.0.1:8765`), no extra installs |
+| Hands | Does things: timers, alarms, apps, sites, PC stats, media | Ollama tool calling + small Python tools in `stella/tools/` |
+| Memory | Remembers your chats and facts about you, searches your notes, saves new ones | A private conversation log and facts file, plus any Obsidian vault or `.md` folders you connect |
+| Her page | See and type to her, timers and alarms, her eyes | A local web page (`http://127.0.0.1:8765`), no extra installs |
 
 The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
 
@@ -101,7 +101,7 @@ python main.py
 
 - **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk.
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting.
-- **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
+- **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**.
 
@@ -115,12 +115,15 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 |---|---|
 | "Set a timer for ten minutes" / "set a pizza timer for 12 minutes" | timers (she speaks up when it's done) |
 | "How long's left on my timer?" / "cancel the pizza timer" | timers |
+| "Wake me at 7:30" / "set an alarm for 6 pm tomorrow" / "set a gym alarm for Friday at 6 am" | alarms (she speaks up at that time) |
+| "What alarms do I have?" / "cancel my 7:30 alarm" | alarms |
 | "Open Discord" / "open Roblox Studio" | open apps (anything in your Start Menu) |
 | "Open YouTube" / "look up RTX 4080 laptop temps" | open websites, Google search |
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
+| "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
 
 ### Talking over her (barge-in)
@@ -145,7 +148,11 @@ measures how much of her voice reaches the mic and works it out herself within a
 
 **She remembers your conversations.** Every exchange is written to `data/conversations/` (a readable `.md` transcript per day). That folder is gitignored, so it stays on your computer. She can search it when you bring up something from before, and if you restart her within a few hours (`memory.resume_hours`), she picks up right where you left off.
 
-**She can save things to your vault.** When you say something worth keeping (a decision, a plan, an idea, or "remember that..."), she can turn it into a tidy note. How much say you get is `memory.vault_saves`:
+**She remembers facts about you.** Say "remember that I lift on Mondays" and it becomes one line in `data/facts.md`. Everything in that file goes into her prompt, so from then on she just knows it, no searching. Ask "what do you know about me?" to hear the list, or "forget the thing about Mondays" to drop one; if a fact changes ("I lift on Tuesdays now"), she swaps the old one out. It's a plain list, so you can edit it by hand too (she picks up changes on her next reply). It's capped at `memory.max_facts` (40) so it never crowds out the conversation, and like the rest of `data/` it never leaves your computer. Don't want it? `memory.facts: false`.
+
+**Alarms survive a restart.** "Wake me at 7:30" saves the alarm to `data/alarms.json`, so it's still set if you restart her. If one came due while she was closed, the boot log tells you she missed it. Alarms (and timers) only go off while Stella is running.
+
+**She can save things to your vault.** When you say something worth keeping that's bigger than one fact (a decision, a plan, an idea), she can turn it into a tidy note. How much say you get is `memory.vault_saves`:
 
 | Mode | What happens |
 |---|---|
@@ -191,7 +198,7 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `wake.threshold` | Wake word sensitivity. Lower if she misses you, higher if she wakes up randomly. |
 | `wake.follow_up_seconds` | How long she keeps listening after answering, so you can reply without her name. |
 | `wake.sounds` | Turn the chimes on or off. |
-| `tools.groups` | Which tool groups are on: `timers`, `apps`, `system`, `media`. |
+| `tools.groups` | Which tool groups are on: `timers` (timers, alarms and the clock), `apps`, `system`, `media`. |
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
 | `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
 | `web.port` / `web.open_browser` | Her page's port, and whether it opens on boot. |
@@ -307,10 +314,10 @@ StellaAI/
 │   ├── gpucheck.py         boot warning when other apps hog GPU memory
 │   ├── config.py           loads config.yaml + config.local.yaml
 │   ├── knowledge.py        indexes your notes for search
-│   ├── memory.py           conversation log + saving new notes to her vault folder
+│   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
-│   └── tools/              things Stella can DO: timers, apps, system, media, notes, memory
+│   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
 ├── voices/                 voice clips for Chatterbox to clone (WAVs gitignored)
 ├── scripts/
 │   ├── check_setup.py      diagnose your install
