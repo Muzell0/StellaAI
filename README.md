@@ -69,6 +69,12 @@ This is the GPU version. If you skip it, pip installs the CPU-only version and e
 pip install -r requirements.txt
 ```
 
+For web browsing (reading pages and looking things up for you), also download her hidden browser once:
+
+```powershell
+python -m playwright install chromium
+```
+
 ### 5. Download the brain
 
 ```powershell
@@ -119,6 +125,14 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "What alarms do I have?" / "cancel my 7:30 alarm" | alarms |
 | "Open Discord" / "open Roblox Studio" | open apps (anything in your Start Menu) |
 | "Open YouTube" / "look up RTX 4080 laptop temps" | open websites, Google search |
+| "What's on theverge.com right now?" / "read me the top post on news.ycombinator.com" | read a web page herself (hidden, read-only) |
+| "Look up Kokoro TTS and tell me what it is" / "find reviews of the Xbox Elite controller" | web lookup: she searches, reads the results and answers |
+| "Take a screenshot of github.com/Muzell0" | page screenshot, saved in `data/screenshots` |
+
+Web browsing is read-only on purpose: she only loads pages (plain GET requests), never sends forms, signs in,
+buys or downloads anything, closes pop-ups, and won't open pages on your PC or home network. Each page has a
+time limit and she opens at most 3 pages per request. She reads pages by their address, not the tab you have
+open. Settings are under `tools.browse` in `config.yaml`; remove `browse` from `tools.groups` to turn it off.
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
