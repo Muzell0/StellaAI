@@ -115,6 +115,10 @@ knowledge:
   # Folders of notes Stella can search and read (read-only): Obsidian vaults or any folder of .md files.
   # Put YOUR folders in config.local.yaml (private, never pushed), not here. See config.local.example.yaml.
   sources: []
+  watch_folder: ""                # a folder to drop notes and docs into (.md .txt .docx .html, .pdf with pypdf):
+                                  # she notices new files by herself and can search them. Read-only. Empty = off
+  watch_name: Drop folder         # what she calls it ("I found it in your Drop folder")
+  watch_seconds: 10               # how often she checks it for new files
 
 memory:
   conversations: true             # keep a private log of your chats (data/conversations, never pushed) and let her search it

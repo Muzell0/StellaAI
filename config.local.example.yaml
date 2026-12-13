@@ -16,6 +16,7 @@ knowledge:
       path: C:\Users\you\Documents\Obsidian\My Vault
     # - name: School Notes
     #   path: D:\School\notes
+  # watch_folder: C:\Users\you\Documents\Stella Inbox   # drop notes/docs here and she learns them (read-only)
 
 # audio:
 #   input_device: 1               # mic number from: python scripts/check_setup.py
