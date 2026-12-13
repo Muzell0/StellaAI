@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><title>A page that tries to post</title></head>
+<body>
+  <main><p>This page tries to send a form and start a download as soon as it opens.
+  Stella must never let either one through, because she only reads pages.</p>
+  <p>Nothing here should leave the browser except the plain request for the page itself.</p></main>
+  <form id="f" action="/submit" method="post"><input name="secret" value="1"></form>
+  <a id="d" href="/download.bin" download>Download</a>
+  <script>
+    document.getElementById('f').submit();
+    fetch('/api', { method: 'POST', body: 'x' }).catch(() => {});
+    document.getElementById('d').click();
+    window.open('/popup');
+  </script>
+</body></html>

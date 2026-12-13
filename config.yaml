@@ -98,10 +98,18 @@ tts:
 
 tools:
   enabled: true
-  groups: [timers, apps, system, media]   # remove one to turn that group off (timers includes alarms and the clock)
+  groups: [timers, apps, system, media, browse]   # remove one to turn that group off (timers includes alarms and the clock)
   apps:                                   # your own app shortcuts: "what you say": path, URL, or app link
     # my notes: C:\Users\angelo\Documents\notes.txt
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
+  browse:                                 # read-only web browsing (hidden Chromium): she reads pages, never fills or clicks anything
+    timeout_seconds: 15                   # longest she waits for one page
+    max_pages: 3                          # most pages she opens for one thing you ask
+    max_chars: 4000                       # how much of a page she reads
+    max_results: 5                        # search results she reads out
+    search_url: https://html.duckduckgo.com/html/?q={query}
+    allow_local: false                    # true lets her open pages on this PC or your home network
+    screenshot_folder: ""                 # empty = data/screenshots (never pushed)
 
 knowledge:
   # Folders of notes Stella can search and read (read-only): Obsidian vaults or any folder of .md files.
