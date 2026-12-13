@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-SECTIONS = ("assistant", "llm", "stt", "audio", "tts", "wake", "vad", "tools", "knowledge", "web", "debug")
+SECTIONS = ("assistant", "llm", "stt", "audio", "tts", "wake", "vad", "tools", "knowledge", "web", "remote", "debug")
 
 
 def _merge(base: dict, override: dict) -> dict:

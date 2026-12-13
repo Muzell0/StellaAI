@@ -141,5 +141,12 @@ web:
   open_browser: true              # open the page automatically when Stella boots
   theme: eye                      # eye, ascii (black hole in text) or space. Press T on the page to switch.
 
+remote:                           # keychain remote (ESP32 button): wake / hold-to-talk / stop. See hardware/esp32_remote/
+  enabled: false                  # off by default
+  host: 127.0.0.1                 # 0.0.0.0 lets devices on your home Wi-Fi reach it (it still refuses anything not on your LAN)
+  port: 8770
+  token: ""                       # required. Make one: python scripts/remote_token.py, put it in config.local.yaml
+                                  # (or STELLA_REMOTE_TOKEN in .env). Never commit it.
+
 debug:
   show_timings: true           # prints latency numbers so you can see what's slow

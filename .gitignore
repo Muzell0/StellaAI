@@ -36,3 +36,6 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# ---- Hardware secrets (Wi-Fi password, remote token) ----
+hardware/**/secrets.h
