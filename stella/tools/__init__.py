@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-TOOL_MODULES = ["timers", "alarms", "apps", "system", "media", "notes", "memory", "browse"]
+TOOL_MODULES = ["timers", "alarms", "apps", "system", "media", "notes", "memory", "pulsar", "browse"]
 
 
 @dataclass
@@ -84,6 +84,11 @@ class ToolBox:
             groups.add("memory")
         else:
             groups.discard("memory")
+        # Pulsar (his music player) only when tools.pulsar.enabled is on.
+        if (tools_cfg.get("pulsar") or {}).get("enabled", False):
+            groups.add("pulsar")
+        else:
+            groups.discard("pulsar")
         for mod in TOOL_MODULES:
             importlib.import_module(f"{__name__}.{mod}")
         hidden = memory.hidden_tools() if memory is not None else set()
