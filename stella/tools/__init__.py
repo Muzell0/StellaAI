@@ -87,6 +87,8 @@ class ToolBox:
         for mod in TOOL_MODULES:
             importlib.import_module(f"{__name__}.{mod}")
         hidden = memory.hidden_tools() if memory is not None else set()
+        if getattr(knowledge, "watch", None) is None:
+            hidden = set(hidden) | {"recent_docs"}     # only with a watch folder
         self.tools = ({n: t for n, t in _REGISTRY.items() if t.group in groups and n not in hidden}
                       if self.enabled else {})
         self.ctx = ToolContext(config=tools_cfg, knowledge=knowledge, memory=memory,

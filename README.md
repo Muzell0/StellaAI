@@ -122,6 +122,7 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
+| "What's the newest thing in my drop folder?" / "what did my lab report say about gravity?" | documents you dropped in your watch folder (below) |
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
 | "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
@@ -181,6 +182,20 @@ knowledge:
 3. Restart Stella. The boot log says `[boot] notes: My Vault (673 notes; saves to Stella/, asks first)`.
 
 `config.local.yaml` is gitignored, so your paths (and anything else personal you put there) never get pushed. Any setting from `config.yaml` can be overridden in it. New or edited notes are picked up automatically, no restart needed. The `.obsidian` and `.trash` folders are skipped. On her page, the notes she used show up as orange chips under her answer; click one to open it in Obsidian.
+
+### Watch folder (drop files in, she learns them)
+
+Set one folder where you can drop notes and documents, and she picks them up by herself, no restart:
+
+```yaml
+knowledge:
+  watch_folder: C:\Users\you\Documents\Stella Inbox
+```
+
+- **What she reads:** `.md`, `.txt`, `.docx` (Word), `.html`, and `.pdf` if you `pip install pypdf` (optional). Subfolders count. Files over 10 MB, Word's `~$` lock files, and downloads still in progress are skipped.
+- **How fast:** she checks every `knowledge.watch_seconds` (10). A file counts once it has stopped changing between two checks, so a big copy isn't read half-done. The console says `[notes] learned Lab report.docx`.
+- **Read-only:** she never edits, moves, or deletes anything there, and her own vault saves never go there.
+- Ask "what did I drop in lately?" and she lists the newest files; everything in it is searchable like your notes.
 
 ## Configuration
 

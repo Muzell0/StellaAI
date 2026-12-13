@@ -38,7 +38,7 @@ except ModuleNotFoundError:
 
 from stella.brain import Brain, format_stats
 from stella.config import ROOT, ConfigError, load_config
-from stella.knowledge import KnowledgeBase
+from stella.knowledge import FolderWatcher, KnowledgeBase, watch_settings
 from stella.memory import ConversationLog, FactStore, Memory, VaultWriter
 from stella.speak import Speaker
 from stella.text import SentenceChunker
@@ -780,18 +780,22 @@ def main() -> int:
 
     from stella.gpucheck import report as gpu_report
     gpu_report(base_url=cfg["llm"].get("base_url", "http://127.0.0.1:11434"))   # warns if KoboldCpp etc. are eating GPU memory
-    knowledge = KnowledgeBase(cfg["knowledge"].get("sources"))
+    watch = watch_settings(cfg["knowledge"])
+    knowledge = KnowledgeBase(cfg["knowledge"].get("sources"), watch=watch)
     for src in cfg["knowledge"].get("sources") or []:
         if isinstance(src, dict) and src.get("path") and not Path(str(src["path"])).is_dir():
             print(f"[boot] notes: can't find the folder for '{src.get('name', 'notes')}': {src['path']}"
                   "\n[boot]   Check knowledge.sources in config.local.yaml (copy the path from File Explorer).")
+    if watch and not Path(os.path.expandvars(os.path.expanduser(watch["path"]))).is_dir():
+        print(f"[boot] notes: can't find your watch folder: {watch['path']}"
+              "\n[boot]   Check knowledge.watch_folder in config.local.yaml (she'll start watching once it exists).")
     mcfg = cfg.get("memory", {}) or {}
     log = None
     if mcfg.get("conversations", True):
         log = ConversationLog(ROOT / "data" / "conversations",
                               user=cfg["assistant"].get("user_name", "You"), name=cfg["assistant"].get("name", "Stella"))
     writer = None
-    if knowledge and str(mcfg.get("vault_saves", "ask")) != "off":
+    if knowledge.sources and str(mcfg.get("vault_saves", "ask")) != "off":
         try:
             writer = VaultWriter(knowledge.sources[0][1], folder=str(mcfg.get("vault_folder", "Stella")))
         except ValueError as e:
@@ -803,6 +807,9 @@ def main() -> int:
         knowledge.refresh()
         st_ = knowledge.stats()
         print(f"[boot] notes: {', '.join(st_['sources'])} ({st_['notes']} notes; {memory.describe()})")
+        if knowledge.watch is not None:
+            print(f"[boot] notes: watching {knowledge.watch[1]} for new notes and docs "
+                  f"({st_['watched']} there now; checks every {watch['seconds']:g}s, read-only)")
     toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge, memory=memory, data_dir=ROOT / "data")
     if toolbox.tools:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")
@@ -879,6 +886,15 @@ def main() -> int:
             print(f"[boot] web page couldn't start on port {web.port} ({e}). Change web.port in config.local.yaml.")
             bus, web = None, None
 
+    watcher = None
+    if knowledge.watch is not None:
+        def learned(names: list[str]) -> None:
+            status(f"[notes] learned {', '.join(names)} (from your {knowledge.watch[0]})")
+            if bus is not None:
+                bus.emit("learned", files=names)
+        watcher = FolderWatcher(knowledge, seconds=watch["seconds"], on_new=learned)
+        watcher.start()
+
     st = Stella(cfg, brain, speaker, bus=bus, log=log)
     toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
     if bus is not None:
@@ -920,6 +936,8 @@ def main() -> int:
         run_push_to_talk(st, stt)
 
     st.state("offline")
+    if watcher is not None:
+        watcher.stop()
     if web is not None:
         time.sleep(0.3)  # let the page hear "offline"
         web.stop()
