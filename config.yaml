@@ -74,6 +74,10 @@ tts:
     lang_code: b               # b = British English, a = American English
     voice: bf_emma             # British: bf_emma bf_alice bf_isabella bf_lily bm_george bm_daniel bm_lewis bm_fable
     speed: 1.05
+  custom_voice:                # HER OWN voice, whichever engine she's on. Empty = each engine's stock voice.
+    clip: ""                     # a clip Chatterbox clones, like voices/stella.wav (record or prep one: scripts/make_voice.py)
+    kokoro_voice: ""             # a blended Kokoro voice, like voices/stella.pt (scripts/make_voice.py blend)
+    elevenlabs_voice_id: ""      # a voice you designed or cloned on ElevenLabs (or ELEVENLABS_VOICE_ID in .env)
   pronounce: {}                # fix words she says wrong. Put yours in config.local.yaml, e.g.
                                #   Angelo: /ˈanʤəlˌQ/     exact sounds (Kokoro phonemes, see README)
                                #   Zettlab: Zet lab        or just a sound-it-out spelling

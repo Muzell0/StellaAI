@@ -25,7 +25,7 @@ from dotenv import load_dotenv  # noqa: E402
 from stella.config import load_config  # noqa: E402
 from stella.speak import apply_pronunciations  # noqa: E402
 from stella.text import clean_for_speech, speakable, voice_tags  # noqa: E402
-from stella.voices import ENGINES, _build, encode_wav  # noqa: E402
+from stella.voices import ENGINES, _build, apply_custom_voice, encode_wav  # noqa: E402
 
 LINES = [
     "Stella online.",
@@ -61,6 +61,7 @@ def main() -> int:
         print(f"\n=== {engine} ===")
         tts = copy.deepcopy(cfg["tts"])
         tts["engine"] = engine
+        tts = apply_custom_voice(tts)       # her own voice, if tts.custom_voice is set
         t0 = time.perf_counter()
         try:
             voice = _build(engine, tts)

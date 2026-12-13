@@ -8,5 +8,9 @@ friend's, or designed ones) stay on your machine.
   `python scripts/voice_audition.py --clip voices/yourclip.wav`, then set
   `tts.chatterbox.voice_clip` in config.local.yaml.
 
+Her own voice: `python scripts/make_voice.py` records a clip (`record`), tidies a downloaded one
+(`prep`), checks one (`check`), or blends Kokoro voices into `voices/stella.pt` (`blend`). Point
+`tts.custom_voice` in config.local.yaml at the result. See "Her own voice" in docs/VOICES.md.
+
 Only use voices you have the right to use: your own, a friend who said yes, or one you designed.
 See docs/VOICES.md.
