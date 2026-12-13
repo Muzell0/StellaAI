@@ -224,7 +224,7 @@ Her personality lives in two files you can edit: `prompts/stella_system.md` (who
 
 ### Voices
 
-Her voice engine is swappable: Kokoro (default, instant), Chatterbox (local, more human, can clone a voice), ElevenLabs (cloud), or any OpenAI-style voice server. One line in config. Setup and a side-by-side bake-off script: [docs/VOICES.md](docs/VOICES.md). The Kokoro voices:
+Her voice engine is swappable: Kokoro (default, instant), Chatterbox (local, more human, can clone a voice), ElevenLabs (cloud), or any OpenAI-style voice server. One line in config. Setup and a side-by-side bake-off script: [docs/VOICES.md](docs/VOICES.md). To give her a voice that's hers (a designed or recorded clip Chatterbox clones, or a blend of Kokoro voices), use `scripts/make_voice.py` and `tts.custom_voice`: see "Her own voice" in [docs/VOICES.md](docs/VOICES.md). The Kokoro voices:
 
 `lang_code: b` (British): `bf_emma`, `bf_alice`, `bf_isabella`, `bf_lily`, `bm_george`, `bm_daniel`, `bm_lewis`, `bm_fable`
 
@@ -309,6 +309,7 @@ StellaAI/
 │   ├── brain.py            talks to the local LLM
 │   ├── speak.py            voice pipeline: chunks in, gapless audio out
 │   ├── voices.py           the voice engines: Kokoro, Chatterbox, ElevenLabs, OpenAI-style
+│   ├── voiceclip.py        her own voice: checking and tidying the clip Chatterbox clones
 │   ├── text.py             sentence chunking, think-tag filter, cleanup, numbers out loud
 │   ├── style.py            keeping her human: no assistant-speak, no repeats, greetings
 │   ├── gpucheck.py         boot warning when other apps hog GPU memory
@@ -323,6 +324,7 @@ StellaAI/
 │   ├── check_setup.py      diagnose your install
 │   ├── voice_test.py       voice bake-off: same lines, every engine, timed
 │   ├── voice_audition.py   audition cloned voices for Chatterbox
+│   ├── make_voice.py       make her own voice: record, prep, check a clip, or blend Kokoro voices
 │   ├── voice_server.py     Chatterbox's voice server (runs in .venv-voice; Stella starts it)
 │   └── transcribe_videos.py  turn a folder/zip of videos into one transcript
 ├── tests/                  run with: python -m pytest

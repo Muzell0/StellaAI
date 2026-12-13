@@ -89,6 +89,53 @@ Each one says two Stella lines (one sassy, one soft). Results are saved in `data
 
 ---
 
+## Her own voice
+
+Out of the box she borrows a stock voice (Kokoro's `bf_emma`, or Chatterbox's built-in one). To give her a voice that's *hers*, point `tts.custom_voice` at it in `config.local.yaml`. It works whichever engine she's on, so switching engines keeps her voice wherever that engine can do it:
+
+```yaml
+tts:
+  custom_voice:
+    clip: voices/stella.wav          # Chatterbox clones this clip
+    kokoro_voice: voices/stella.pt   # Kokoro uses this blended voice
+    elevenlabs_voice_id: ""          # ElevenLabs uses this voice (or ELEVENLABS_VOICE_ID in .env)
+```
+
+Set only the ones you have. A file that's missing (or the wrong kind) is skipped with a warning at boot, and that engine keeps its stock voice, so a typo never leaves her silent. With Chatterbox, the boot log also tells you if the clip is too short, clipped, too quiet, or noisy.
+
+Everything is made with one script, `scripts/make_voice.py`. Pick a way:
+
+**1. Design a voice, then clone it locally (best sound, free after the first step).** On elevenlabs.io, open Voice Design, describe her ("young British woman, dry and sarcastic, warm underneath, speaks quickly") with a sassy line for her to read, and download the preview you like. Then tidy it into a clip:
+
+```powershell
+python scripts/make_voice.py prep C:\Users\you\Downloads\stella_design.mp3
+```
+
+That trims the silence at both ends, evens out the volume, keeps the best ~15 seconds (cut at a pause), and saves `voices/stella.wav` as mono 24 kHz. Then set `custom_voice.clip: voices/stella.wav` and `tts.engine: chatterbox`. Prefer to stay on ElevenLabs instead? Save the designed voice to your library and put its ID in `custom_voice.elevenlabs_voice_id`. Same voice, but every sentence goes through their cloud and uses credits.
+
+**2. Record a voice.** Yours, or a friend who said yes:
+
+```powershell
+python scripts/make_voice.py record              # reads 15 s from your default mic
+python scripts/make_voice.py record --device 1   # a specific mic (numbers from check_setup.py)
+```
+
+It shows four lines to read (mixed moods, because Chatterbox copies the delivery as well as the sound), counts down, records, then saves the tidied clip as `voices/stella.wav` and the untouched take as `voices/stella.raw.wav`. Quiet room, mic about a hand's width away, no music. It won't overwrite an existing clip without `--force`.
+
+**3. Blend Kokoro voices (no cloning, instant, no extra setup).** Kokoro voices can be mixed, so you can make one nobody else has:
+
+```powershell
+python scripts/make_voice.py blend bf_emma:0.6 bf_isabella:0.4
+```
+
+That saves `voices/stella.pt`. Set `custom_voice.kokoro_voice: voices/stella.pt` and keep `tts.kokoro.lang_code` matching the accent (`b` British, `a` American). Mixing accents works but can sound odd.
+
+**Check any clip** with `python scripts/make_voice.py check voices/stella.wav`, and **hear the result** with `python scripts/voice_test.py chatterbox` (or `kokoro`).
+
+Rules: only use a voice you have the right to use (your own, someone who agreed, or one you designed), never a real person's voice without their OK. Stella ships with no voice samples. WAV and `.pt` files are gitignored, so whatever you make stays on your machine.
+
+---
+
 ## ElevenLabs (cloud)
 
 1. Make an account at elevenlabs.io and create an API key.

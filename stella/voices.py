@@ -13,6 +13,10 @@
 
 Every voice turns one sentence into float32 audio at its sample_rate. If the engine you picked
 can't start, Stella says why and falls back to Kokoro instead of going silent.
+
+Her own voice: tts.custom_voice points each engine at a voice made for her (a reference clip for
+Chatterbox to clone, a blended Kokoro voice file, or an ElevenLabs voice id). See apply_custom_voice
+and docs/VOICES.md ("Her own voice"). Make one with scripts/make_voice.py.
 """
 
 from __future__ import annotations
@@ -180,9 +184,10 @@ class ElevenLabsVoice(_HTTPVoice):
         self.key = os.getenv(cfg.get("api_key_env", "ELEVENLABS_API_KEY"), "")
         if not self.key:
             raise RuntimeError("no ElevenLabs key: put ELEVENLABS_API_KEY=... in your .env file")
-        self.voice_id = str(cfg.get("voice_id", "")).strip()
+        self.voice_id = str(cfg.get("voice_id", "") or os.getenv("ELEVENLABS_VOICE_ID", "")).strip()
         if not self.voice_id:
-            raise RuntimeError("set tts.elevenlabs.voice_id (copy it from the voice's page on elevenlabs.io)")
+            raise RuntimeError("set tts.elevenlabs.voice_id or tts.custom_voice.elevenlabs_voice_id "
+                               "(copy it from the voice's page on elevenlabs.io)")
         self.model = cfg.get("model", "eleven_flash_v2_5")
         self.sample_rate = 24000
         self.settings = {k: float(cfg[k]) for k in ("stability", "similarity_boost", "style", "speed") if k in cfg}
@@ -218,6 +223,9 @@ class ChatterboxVoice(_HTTPVoice):
         self._restarts = 0
         # Turbo can laugh, chuckle, sigh, and gasp from tags in the text. The standard model can't.
         self.tags = frozenset(("laugh", "chuckle", "sigh", "gasp")) if str(cfg.get("model", "turbo")) == "turbo" else frozenset()
+        clip = str(cfg.get("voice_clip") or "")
+        if clip and not (Path(clip) if Path(clip).is_absolute() else ROOT / clip).is_file():
+            raise RuntimeError(f"can't find the voice clip {clip} (tts.chatterbox.voice_clip)")
         if not self._alive():
             self._start_server(cfg)
         self._probe()
@@ -288,6 +296,64 @@ class ChatterboxVoice(_HTTPVoice):
             self.proc.terminate()
 
 
+# ---------------------------------------------------------------------------- her own voice
+
+def apply_custom_voice(tts_cfg: dict, say=print) -> dict:
+    """tts.custom_voice, poured into each engine's settings (a new dict; the config isn't changed).
+
+        custom_voice:
+          clip: voices/stella.wav         -> chatterbox.voice_clip (the clip it clones)
+          kokoro_voice: voices/stella.pt  -> kokoro.voice (a blended voice file)
+          elevenlabs_voice_id: abc123     -> elevenlabs.voice_id
+
+    Whatever is set here wins over the engine's own setting, so switching engines keeps her voice
+    wherever that engine can do it. A file that isn't there is skipped with a warning, and that
+    engine keeps its stock voice: a missing clip never leaves her silent."""
+    custom = tts_cfg.get("custom_voice") or {}
+    if not isinstance(custom, dict) or not any(str(v or "").strip() for v in custom.values()):
+        return tts_cfg
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in tts_cfg.items()}
+
+    def section(name: str) -> dict:
+        out[name] = dict(out.get(name) or {})
+        return out[name]
+
+    def file_ok(key: str, value: str, kinds: tuple[str, ...]) -> Path | None:
+        p = Path(value).expanduser()
+        p = p if p.is_absolute() else ROOT / p
+        if p.suffix.lower() not in kinds:
+            say(f"[voice] tts.custom_voice.{key} should be a {' or '.join(kinds)} file, not {p.name}; "
+                "using the stock voice")
+            return None
+        if not p.is_file():
+            say(f"[voice] can't find her custom voice file {p} (tts.custom_voice.{key}); using the stock voice")
+            return None
+        return p
+
+    clip = str(custom.get("clip") or "").strip()
+    if clip:
+        p = file_ok("clip", clip, (".wav", ".flac", ".mp3", ".ogg"))
+        if p is not None:
+            section("chatterbox")["voice_clip"] = str(p)
+            if str(tts_cfg.get("engine", "kokoro")).lower() == "chatterbox":
+                try:
+                    from .voiceclip import describe
+                    info, problems = describe(p)
+                    for problem in problems:
+                        say(f"[voice] her voice clip ({p.name}, {info}) is {problem}")
+                except Exception as e:
+                    say(f"[voice] couldn't check her voice clip: {e}")
+    kokoro = str(custom.get("kokoro_voice") or "").strip()
+    if kokoro:
+        p = file_ok("kokoro_voice", kokoro, (".pt",))
+        if p is not None:
+            section("kokoro")["voice"] = str(p)
+    eleven = str(custom.get("elevenlabs_voice_id") or "").strip()
+    if eleven:
+        section("elevenlabs")["voice_id"] = eleven
+    return out
+
+
 # ---------------------------------------------------------------------------- picking one
 
 def planned_tags(tts_cfg: dict) -> frozenset:
@@ -317,6 +383,7 @@ def _build(engine: str, tts_cfg: dict):
 
 def make_voice(tts_cfg: dict, say=print):
     """Build the configured voice. If it can't start, fall back to Kokoro, then the Windows voice."""
+    tts_cfg = apply_custom_voice(tts_cfg, say=say)
     engine = str(tts_cfg.get("engine", "kokoro")).lower()
     tried = []
     for name in [engine] + [e for e in ("kokoro", "pyttsx3") if e != engine]:
