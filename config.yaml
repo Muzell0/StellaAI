@@ -105,7 +105,7 @@ tts:
 
 tools:
   enabled: true
-  groups: [timers, apps, system, media, browse]   # remove one to turn that group off (timers includes alarms and the clock)
+  groups: [timers, apps, system, media, browse, weather]   # remove one to turn that group off (timers includes alarms and the clock)
   apps:                                   # your own app shortcuts: "what you say": path, URL, or app link
     # my notes: C:\Users\angelo\Documents\notes.txt
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
@@ -122,6 +122,14 @@ tools:
     search_url: https://html.duckduckgo.com/html/?q={query}
     allow_local: false                    # true lets her open pages on this PC or your home network
     screenshot_folder: ""                 # empty = data/screenshots (never pushed)
+  weather:                                # weather from Open-Meteo (free, no API key): only the place name goes out
+    location: ""                          # your home city, used when you don't name one. Put it in config.local.yaml,
+                                          # not here (like "Philadelphia" or "Jamison, PA", or "40.25, -75.08")
+    units: fahrenheit                     # fahrenheit (wind in mph) or celsius (wind in km/h)
+    days: 7                               # days of forecast she fetches (for "this week")
+    timeout_seconds: 8                    # longest she waits for the weather service
+    geocode_url: https://geocoding-api.open-meteo.com/v1/search
+    forecast_url: https://api.open-meteo.com/v1/forecast
 
 knowledge:
   # Folders of notes Stella can search and read (read-only): Obsidian vaults or any folder of .md files.

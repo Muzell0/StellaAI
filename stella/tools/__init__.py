@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-TOOL_MODULES = ["timers", "alarms", "apps", "system", "media", "notes", "memory", "pulsar", "browse"]
+TOOL_MODULES = ["timers", "alarms", "apps", "system", "media", "notes", "memory", "pulsar", "browse", "weather"]
 
 
 @dataclass
