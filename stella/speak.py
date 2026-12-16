@@ -142,14 +142,30 @@ class Speaker:
         return float(getattr(s, "latency", 0.0) or 0.0)
 
     def chime(self, kind: str) -> None:
-        """Play a UI sound ("wake" or "sleep") right away. Silent in text-only mode."""
+        """Play a UI sound right away: "wake", "sleep", "ding" (timer/alarm) or "miss" (didn't
+        catch that). Silent in text-only mode."""
         if self._out is None:
             return
         from . import sounds
 
         sr = self.backend.sample_rate
-        audio = sounds.wake_chime(sr) if kind == "wake" else sounds.sleep_chime(sr)
-        self._out.play(audio)
+        make = {"wake": sounds.wake_chime, "ding": sounds.ding, "miss": sounds.miss}.get(kind, sounds.sleep_chime)
+        self._out.play(make(sr))
+
+    def thinking(self, on: bool, volume: float = 0.05) -> None:
+        """Start or stop the quiet "thinking" loop. It shares her one output stream, so the echo
+        canceller hears it as her own sound, and it fades out by itself when her reply starts."""
+        if self._out is None:
+            return
+        if on:
+            from . import sounds
+
+            key = (self.backend.sample_rate, round(float(volume), 4))
+            if getattr(self, "_think_key", None) != key:
+                self._think_key, self._think_audio = key, sounds.thinking_loop(key[0], key[1])
+            self._out.start_loop(self._think_audio)
+        else:
+            self._out.stop_loop()
 
     @property
     def level(self) -> float:

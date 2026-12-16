@@ -111,7 +111,7 @@ def test_full_hands_free_conversation(monkeypatch):
     assert brain.heard == ["what time is it?", "tell me a joke", "another one", "typed works too"]
     assert " ".join(speaker.said[-len(st.last_sign_off.split(". ")):]) == st.last_sign_off
     assert "Your pizza timer is done." in speaker.said
-    assert speaker.chimes == ["sleep", "wake", "wake", "wake"]
+    assert speaker.chimes == ["sleep", "wake", "wake", "ding"]   # the timer gets a bell, not the wake chime
     assert "Stella?" not in brain.heard
     assert ("capture", 6.0) in lis.calls      # follow-up window after answering
     assert ("capture", 5.0) in lis.calls      # listening after "Stella."

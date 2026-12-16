@@ -23,7 +23,7 @@
 - [x] Conversation mode: keeps listening for a follow-up after answering
 - [x] Wake and sleep chimes; she never hears herself while talking
 - [x] Barge-in: start talking and Stella stops to listen (echo canceller, auto speakers/headphones detection, remembers only what she said, false-alarm pickup)
-- [ ] Thinking sound / more sound effects
+- [x] Thinking sound / more sound effects (soft pulse when a reply is slow, timer ding, "didn't catch that" blip)
 - [ ] Run as a background app with a tray icon
 
 ## Phase 3: Tools (Stella actually does stuff) (in progress)

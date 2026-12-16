@@ -41,6 +41,7 @@ from stella.config import ROOT, ConfigError, load_config
 from stella.knowledge import FolderWatcher, KnowledgeBase, watch_settings
 from stella.memory import ConversationLog, FactStore, Memory, VaultWriter
 from stella.remote import RemoteError, RemoteServer, remote_settings
+from stella.sounds import ThinkingCue
 from stella.speak import Speaker
 from stella.text import SentenceChunker
 from stella.voices import planned_tags
@@ -156,12 +157,31 @@ class Stella:
         self._responding = False
         self._turn_user = ""
         self.cut_info: dict | None = None    # set when he cut her off, until the main loop deals with it
+        # Little sounds. The voice modes (hands-free, push-to-talk) switch ui_sounds on; --text never does.
+        wcfg = cfg.get("wake", {}) or {}
+        self.ui_sounds = False
+        self.sounds = bool(wcfg.get("sounds", True))
+        self.thinking_sound = bool(wcfg.get("thinking_sound", True))
+        self.thinking_delay = float(wcfg.get("thinking_delay_seconds", 0.8))
+        self.thinking_volume = float(wcfg.get("thinking_volume", 0.05))
+        self._thinking = ThinkingCue(lambda: self.speaker.thinking(True, self.thinking_volume),
+                                     lambda: self.speaker.thinking(False), delay=self.thinking_delay)
         if hasattr(brain, "on_tool"):
             brain.on_tool = lambda phase, name, args, result: self.bus.emit(
                 "tool", phase=phase, name=name, args=args or {}, result=(result or "")[:1500])
 
     def state(self, state: str, **extra) -> None:
         self.bus.emit("state", state=state, **extra)
+
+    def ui_sound(self, kind: str) -> None:
+        """A little sound ("miss" etc.) in the voice modes, if sounds are on. Silent in --text."""
+        if self.ui_sounds and self.sounds and hasattr(self.speaker, "chime"):
+            self.speaker.chime(kind)
+
+    def _arm_thinking(self, t_heard: float) -> None:
+        """Soft thinking sound if her first word is slow to come (counted from when he finished)."""
+        if self.ui_sounds and self.sounds and self.thinking_sound and hasattr(self.speaker, "thinking"):
+            self._thinking.arm(max(0.0, self.thinking_delay - (time.perf_counter() - t_heard)))
 
     # ------------------------------------------------------------------ barge-in
 
@@ -170,6 +190,7 @@ class Stella:
         if not self._responding or self._cut.is_set():
             return
         self._cut.set()
+        self._thinking.cancel()
         heard, unspoken = self.speaker.interrupt() if hasattr(self.speaker, "interrupt") else ("", [])
         self.cut_info = {"user": self._turn_user, "heard": heard, "unspoken": list(unspoken),
                          "full": None, "tools": [], "how": how}
@@ -221,7 +242,7 @@ class Stella:
         print(f"\n{CYAN}{self.name}:{RESET} {text}")
         self.bus.emit("announce", text=text)
         self.state("speaking")
-        self.speaker.chime("wake")
+        self.speaker.chime("ding")      # a bell first, so a timer or alarm doesn't just start talking
         self.speaker.say(text)
 
     def shutdown_line(self) -> None:
@@ -268,6 +289,7 @@ class Stella:
         timings: dict[str, float] = {}
 
         def first_audio():
+            self._thinking.cancel()       # her voice is starting: the thinking sound fades out now
             timings.setdefault("audio", time.perf_counter())
             self.state("speaking")
 
@@ -279,9 +301,11 @@ class Stella:
             self.speaker.begin()
         self._responding = True
         history_len = len(getattr(self.brain, "history", []))
+        self._arm_thinking(t_heard)
         try:
             self._respond(user_text, t_heard, via, timings, history_len)
         finally:
+            self._thinking.cancel()
             self._responding = False
 
     def _respond(self, user_text: str, t_heard: float, via: str, timings: dict, history_len: int) -> None:
@@ -354,6 +378,8 @@ class Stella:
             print(f"\n[brain] couldn't reach the LLM: {e}")
             print("[brain] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.\n")
             self.bus.emit("error", text="I can't reach my brain. Is Ollama running?")
+            self._thinking.cancel()
+            self.ui_sound("miss")
             return
 
         stream.close()     # if she was cut off, this also stops the brain mid-reply
@@ -381,6 +407,8 @@ class Stella:
             print("[brain] The LLM sent back an empty reply. If this keeps happening, check llm.model and "
                   "llm.provider in config.yaml.")
             self.bus.emit("error", text="I drew a blank on that one. Try again?")
+            self._thinking.cancel()
+            self.ui_sound("miss")
         self.bus.emit("reply", text=final, tools=tools)
         self.speaker.wait()
         if self._cut.is_set() and self.cut_info is not None:
@@ -460,6 +488,7 @@ def run_push_to_talk(st: Stella, stt) -> None:
     from stella.audio import Microphone
 
     mic = Microphone(st.cfg["audio"])
+    st.ui_sounds = True
     if mic.threshold is None:
         print("[boot] calibrating mic, stay quiet for a sec...")
         mic.calibrate()
@@ -475,12 +504,14 @@ def run_push_to_talk(st: Stella, stt) -> None:
                 audio = mic.record_utterance()
                 if audio is None:
                     status("(didn't catch anything)\n")
+                    st.ui_sound("miss")
                     continue
                 t_end = time.perf_counter()
                 user_text = stt.transcribe(audio)
                 t_heard = time.perf_counter()
                 if not user_text:
                     status("(couldn't make that out)\n")
+                    st.ui_sound("miss")
                     continue
                 print(f"You: {user_text}")
                 if st.show_timings:
@@ -531,6 +562,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     wcfg = cfg.get("wake", {}) or {}
     follow_up = float(wcfg.get("follow_up_seconds", 6))
     sounds = bool(wcfg.get("sounds", True))
+    st.ui_sounds = True
     show_ignored = bool(wcfg.get("show_ignored", False))
 
     mode, detector = setup_wake(cfg, forced_wake)
@@ -760,7 +792,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
             else:
                 if not text:
                     status("(couldn't make that out)")
-                    chime("sleep")
+                    chime("miss")             # soft "didn't catch that" (she goes back to waiting)
                     go_idle()
                     continue
                 rest = matcher.match(text)
