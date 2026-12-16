@@ -8,6 +8,7 @@ save only happens after he actually says yes: the check is here in code, not jus
 from __future__ import annotations
 
 import re
+import time
 from datetime import datetime
 
 from ..memory import asked_to_save, clean_fact, is_yes
@@ -50,6 +51,61 @@ def search_conversations(ctx, query: str) -> str:
             text = text[:SNIPPET].rsplit(" ", 1)[0] + "..."
         lines.append(f"[{i}] {when}: {text}")
     return "\n".join(lines)
+
+
+REVIEW_CHARS = 7000      # most of the log she reads back at once (about 2,000 tokens)
+TURN_CHARS = 600         # longest single message kept in the read-back
+
+
+def _clip(text: str, n: int) -> str:
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "..."
+
+
+@tool(
+    "review_chat",
+    "Read back what you two said in this sitting (tonight's chat), today, or the last few hours, from your "
+    "conversation log. Use it when he asks to sum up or save tonight's chat ('save what we talked about as a "
+    "note', 'what did we cover tonight?', 'recap today'). Then answer him, or write the summary as a tidy "
+    "note and call save_to_vault with it (it still asks him first when it needs to).",
+    {"which": {"type": "string",
+               "description": "'session' for this sitting (the default), 'today', or a number of hours like '3'"}},
+)
+def review_chat(ctx, which: str = "session") -> str:
+    mem = ctx.memory
+    if mem is None or mem.log is None:
+        return "error: conversation memory is off"
+    which = str(which or "session").strip().lower()
+    now = time.time()
+    label = "this sitting"
+    if which in ("", "session", "tonight", "now", "this", "this session", "sitting", "chat"):
+        turns = mem.log.session(getattr(mem, "session_gap_hours", 2.0), now=now)
+    elif which in ("today", "day", "all day"):
+        start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        turns, label = mem.log.turns_since(start, now), "today"
+    else:
+        m = re.search(r"\d+(\.\d+)?", which)
+        if not m:
+            return "error: say 'session', 'today', or a number of hours"
+        hours = min(max(float(m.group()), 0.1), 48.0)
+        turns, label = mem.log.turns_since(now - hours * 3600, now), f"the last {hours:g} hours"
+    if not turns:
+        return (f"Nothing in the log for {label} yet (the current message isn't logged until you answer it). "
+                "Tell him in a few words.")
+    lines, used = [], 0
+    for t in reversed(turns):                       # newest first while filling, so a long night keeps its end
+        when = datetime.fromtimestamp(float(t.get("t", now))).strftime("%I:%M %p").lstrip("0")
+        line = f"[{when}] Him: {_clip(t.get('user', ''), TURN_CHARS)} | You: {_clip(t.get('reply', ''), TURN_CHARS)}"
+        if used + len(line) > REVIEW_CHARS and lines:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    lines.reverse()
+    cut = len(turns) - len(lines)
+    head = (f"{len(turns)} exchange{'s' if len(turns) != 1 else ''} in {label}"
+            + (f" (the first {cut} are left out to keep this short)" if cut else "") + ":")
+    return (head + "\n" + "\n".join(lines)
+            + "\n(Summarize in his words: decisions, plans, ideas, things to follow up. Skip small talk.)")
 
 
 def _do_save(mem, title, content, tags) -> str:

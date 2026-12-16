@@ -141,6 +141,7 @@ open. Settings are under `tools.browse` in `config.yaml`; remove `browse` from `
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
 | "What's the newest thing in my drop folder?" / "what did my lab report say about gravity?" | documents you dropped in your watch folder (below) |
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
+| "What did we cover tonight?" / "save tonight's chat as a note" / "recap today" | reads back this sitting (or today) from her log, then sums it up or saves it as a note |
 | "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
 
