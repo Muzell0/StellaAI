@@ -833,7 +833,8 @@ def main() -> int:
             print(f"[boot] vault saves off: {e}")
     facts = FactStore(ROOT / "data" / "facts.md", max_facts=int(mcfg.get("max_facts", 40) or 40)) \
         if mcfg.get("facts", True) else None
-    memory = Memory(log, writer, str(mcfg.get("vault_saves", "ask")), facts=facts)
+    memory = Memory(log, writer, str(mcfg.get("vault_saves", "ask")), facts=facts,
+                    session_gap_hours=float(mcfg.get("session_gap_hours", 2) or 2))
     if knowledge:
         knowledge.refresh()
         st_ = knowledge.stats()

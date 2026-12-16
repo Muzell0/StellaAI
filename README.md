@@ -143,6 +143,7 @@ open. Settings are under `tools.browse` in `config.yaml`; remove `browse` from `
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
 | "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
+| "What did we cover tonight?" / "save tonight's chat as a note" / "recap today" | reads back this sitting (or today) from her log, then sums it up or saves it as a note |
 
 ### Pulsar (your music player)
 

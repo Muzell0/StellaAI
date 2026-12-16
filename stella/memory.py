@@ -94,6 +94,42 @@ class ConversationLog:
             out.append({"role": "assistant", "content": t.get("reply", "")})
         return out
 
+    def turns_since(self, start: float, end: float | None = None) -> list[dict]:
+        """Every exchange logged between start and end (timestamps), oldest first. Reads the day files
+        that can hold them, so a chat that runs past midnight comes back whole."""
+        end = time.time() if end is None else end
+        first = datetime.fromtimestamp(start).strftime("%Y-%m-%d")
+        out = []
+        for f in sorted(self.folder.glob("*.jsonl")):
+            if f.stem < first:
+                continue
+            try:
+                lines = f.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    t = json.loads(line) if line.strip() else None
+                except json.JSONDecodeError:
+                    continue
+                if t and start <= float(t.get("t", 0)) <= end:
+                    out.append(t)
+        out.sort(key=lambda t: t.get("t", 0))
+        return out
+
+    def session(self, gap_hours: float = 2.0, now: float | None = None) -> list[dict]:
+        """This sitting: the latest run of exchanges with no break longer than gap_hours between them
+        (so tonight's chat, not this morning's). Empty if the last one was more than gap_hours ago."""
+        now = time.time() if now is None else now
+        turns = self.turns_since(now - 36 * 3600, now)
+        gap = gap_hours * 3600
+        if not turns or now - float(turns[-1].get("t", 0)) > gap:
+            return []
+        start = len(turns) - 1
+        while start > 0 and float(turns[start].get("t", 0)) - float(turns[start - 1].get("t", 0)) <= gap:
+            start -= 1
+        return turns[start:]
+
     def search(self, query: str, k: int = 5):
         return self.search_index.search(query, k=k)
 
@@ -313,8 +349,9 @@ class FactStore:
 
 class Memory:
     def __init__(self, log: ConversationLog | None, writer: VaultWriter | None, mode: str = "ask",
-                 facts: FactStore | None = None) -> None:
+                 facts: FactStore | None = None, session_gap_hours: float = 2.0) -> None:
         self.log = log
+        self.session_gap_hours = float(session_gap_hours) if session_gap_hours and float(session_gap_hours) > 0 else 2.0
         self.writer = writer
         self.facts = facts
         self.mode = mode if mode in MODES else "ask"
@@ -326,7 +363,7 @@ class Memory:
     def hidden_tools(self) -> set[str]:
         hide = set()
         if self.log is None:
-            hide.add("search_conversations")
+            hide |= {"search_conversations", "review_chat"}
         if self.facts is None:
             hide |= {"remember_fact", "forget_fact", "list_facts"}
         if self.mode == "off":
