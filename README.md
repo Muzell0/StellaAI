@@ -106,7 +106,7 @@ python main.py
 ```
 
 - **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk.
-- **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting.
+- **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
 - **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**.
@@ -245,7 +245,8 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `wake.mode` | `auto` (wake word model if you have one, else name check), `oww`, `name`, or `off` (press Enter). |
 | `wake.threshold` | Wake word sensitivity. Lower if she misses you, higher if she wakes up randomly. |
 | `wake.follow_up_seconds` | How long she keeps listening after answering, so you can reply without her name. |
-| `wake.sounds` | Turn the chimes on or off. |
+| `wake.sounds` | Turn the chimes on or off (this also turns off the thinking sound and the "didn't catch that" blip). |
+| `wake.thinking_sound` | A quiet pulse if her first word takes longer than `wake.thinking_delay_seconds` (0.8 by default); it fades out the moment she starts talking. Volume is `wake.thinking_volume`. Voice modes only, never in `--text`. |
 | `tools.groups` | Which tool groups are on: `timers` (timers, alarms and the clock), `apps`, `system`, `media`. |
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
 | `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
@@ -352,7 +353,7 @@ StellaAI/
 │   ├── vad.py              Silero voice detector
 │   ├── audio.py            push-to-talk mic
 │   ├── player.py           gapless audio output + natural pauses
-│   ├── sounds.py           chimes
+│   ├── sounds.py           chimes, timer ding, thinking sound
 │   ├── stt.py              Whisper speech-to-text
 │   ├── brain.py            talks to the local LLM
 │   ├── speak.py            voice pipeline: chunks in, gapless audio out

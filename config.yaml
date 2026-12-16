@@ -53,7 +53,10 @@ wake:
   show_near_misses: 0.15          # print wake word scores that came close (for tuning threshold); false = off
   names: [Stella]                 # name check: what counts as her name (common mishearings are added for you)
   follow_up_seconds: 6            # after she answers, keep listening this long so you can reply without her name
-  sounds: true                    # chimes for "listening" and "going back to sleep"
+  sounds: true                    # chimes for "listening" and "going back to sleep", plus a soft blip when she didn't catch you
+  thinking_sound: true            # a quiet pulse while a slow reply is on its way (voice modes only, never --text)
+  thinking_delay_seconds: 0.8     # only if her first word hasn't started this long after you finish
+  thinking_volume: 0.05           # how loud the pulse is (her chimes are about 0.18)
   show_ignored: false             # name check: print things it heard that weren't for her (handy for testing)
   barge_in: auto                  # talk over her and she stops to listen. auto: works out speakers vs headphones
                                   # by itself (echo canceller: pip install livekit). off: she can't be cut off

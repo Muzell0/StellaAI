@@ -93,6 +93,13 @@ class AudioOut:
         self._tags: collections.deque = collections.deque()   # tag for each queued chunk
         self._cur_tag = None
         self.done_tags: list[str] = []
+        # A quiet looping sound mixed in under everything else (the "thinking" sound). Its volume
+        # glides toward _loop_target so starting and stopping it never clicks.
+        self._loop: np.ndarray | None = None
+        self._loop_pos = 0
+        self._loop_gain = 0.0
+        self._loop_target = 0.0
+        self._loop_step = 1.0
 
     def start(self) -> None:
         import sounddevice as sd
@@ -111,11 +118,15 @@ class AudioOut:
             self._stream = open_at(native)
             self.rate = native
 
-    def play(self, audio: np.ndarray, tag: str | None = None) -> None:
+    def _resample(self, audio: np.ndarray) -> np.ndarray:
         audio = np.asarray(audio, dtype=np.float32).ravel()
         if self.rate != self.src_rate and len(audio):
             n = int(round(len(audio) * self.rate / self.src_rate))
             audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
+        return audio
+
+    def play(self, audio: np.ndarray, tag: str | None = None) -> None:
+        audio = self._resample(audio)
         with self._lock:
             self._chunks.append(audio)
             self._tags.append(tag)
@@ -133,9 +144,54 @@ class AudioOut:
                 self._cur, self._pos, self._cur_tag = tail.astype(np.float32), 0, None
             self._chunks.clear()
             self._tags.clear()
+            self._stop_loop(fade)
             if self._cur is None:
                 self._idle.set()
         return tag, frac
+
+    def start_loop(self, audio: np.ndarray, fade: float = 0.12) -> None:
+        """Loop `audio` quietly under everything else until stop_loop(). It also fades out by itself
+        the moment anything new starts playing (her first sentence), so it never talks over her."""
+        audio = self._resample(audio)
+        if not len(audio):
+            return
+        with self._lock:
+            if self._cur is not None or self._chunks:
+                return                        # she's already making sound: never loop over it
+            if self._loop is None:
+                self._loop_pos, self._loop_gain = 0, 0.0
+            self._loop = audio
+            self._loop_target = 1.0
+            self._loop_step = 1.0 / max(1, int(self.rate * fade))
+
+    def stop_loop(self, fade: float = 0.03) -> None:
+        """Fade the loop out over `fade` seconds (a tiny fade: no click, no lingering)."""
+        with self._lock:
+            self._stop_loop(fade)
+
+    def _stop_loop(self, fade: float) -> None:
+        if self._loop is not None:
+            self._loop_target = 0.0
+            self._loop_step = 1.0 / max(1, int(self.rate * fade))
+
+    @property
+    def looping(self) -> bool:
+        return self._loop is not None
+
+    def _mix_loop(self, out: np.ndarray) -> None:
+        """Add the loop into this buffer (the lock is held)."""
+        loop, frames = self._loop, len(out)
+        if loop is None or not frames:
+            return
+        idx = (self._loop_pos + np.arange(frames)) % len(loop)
+        self._loop_pos = int((self._loop_pos + frames) % len(loop))
+        g0, target, step = self._loop_gain, self._loop_target, self._loop_step
+        ramp = np.arange(1, frames + 1, dtype=np.float32) * step
+        gain = np.minimum(g0 + ramp, target) if target > g0 else np.maximum(g0 - ramp, target)
+        out += loop[idx] * gain.astype(np.float32)
+        self._loop_gain = float(gain[-1])
+        if target == 0.0 and self._loop_gain <= 0.0:
+            self._loop = None
 
     def reset_tags(self) -> None:
         with self._lock:
@@ -167,6 +223,7 @@ class AudioOut:
                     self._cur = self._chunks.popleft()
                     self._cur_tag = self._tags.popleft() if self._tags else None
                     self._pos = 0
+                    self._stop_loop(0.03)     # something real is starting: the loop gets out of the way
                 n = min(frames - i, len(self._cur) - self._pos)
                 out[i:i + n] = self._cur[self._pos:self._pos + n]
                 i += n
@@ -177,7 +234,8 @@ class AudioOut:
                     self._cur, self._cur_tag = None, None
             if self._cur is None and not self._chunks:
                 self._idle.set()
-        self.level = float(np.sqrt(np.mean(out * out))) if frames else 0.0
+            self.level = float(np.sqrt(np.mean(out * out))) if frames else 0.0   # her voice only
+            self._mix_loop(out)
         return out
 
     def _callback(self, outdata, frames, time_info, status) -> None:
