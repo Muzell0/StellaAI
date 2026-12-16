@@ -167,7 +167,7 @@ gonna wanna gotta lot lots bit way even ever never always also every much many t
 
 _TOOL_WORDS = set("""vault note notes saved save saving timer timers minute minutes second seconds hour hours
 opened opening open search searched searching clock music song volume playing paused spotify app apps website
-browser stats gpu cpu memory remember conversation folder""".split())
+browser stats gpu cpu memory remember conversation folder weather forecast degrees""".split())
 
 
 class StyleTracker:

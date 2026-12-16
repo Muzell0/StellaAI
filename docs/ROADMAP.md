@@ -32,7 +32,7 @@
 - [x] Alarms at a clock time ("wake me at 7:30", list and cancel, saved so they survive a restart, shown on her page)
 - [x] Open apps (Start Menu, Store apps, desktop shortcuts, custom aliases) and websites, Google search
 - [x] PC stats: CPU/RAM, GPU temp/usage/VRAM/power, disk, battery, uptime
-- [ ] Weather
+- [x] Weather (Open-Meteo, no API key: now, tomorrow, a weekday, the week)
 - [x] Media control: play/pause, next/previous, volume (media keys, works with Spotify and YouTube)
 - [ ] Google Calendar
 - [ ] Web search (online mode, opt-in)

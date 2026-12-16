@@ -130,11 +130,6 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "What's on theverge.com right now?" / "read me the top post on news.ycombinator.com" | read a web page herself (hidden, read-only) |
 | "Look up Kokoro TTS and tell me what it is" / "find reviews of the Xbox Elite controller" | web lookup: she searches, reads the results and answers |
 | "Take a screenshot of github.com/Muzell0" | page screenshot, saved in `data/screenshots` |
-
-Web browsing is read-only on purpose: she only loads pages (plain GET requests), never sends forms, signs in,
-buys or downloads anything, closes pop-ups, and won't open pages on your PC or home network. Each page has a
-time limit and she opens at most 3 pages per request. She reads pages by their address, not the tab you have
-open. Settings are under `tools.browse` in `config.yaml`; remove `browse` from `tools.groups` to turn it off.
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
 | "Play Blinding Lights" / "put on something chill" / "what's playing?" / "skip this" | Pulsar, your music player (once you turn it on, below) |
@@ -143,6 +138,19 @@ open. Settings are under `tools.browse` in `config.yaml`; remove `browse` from `
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
 | "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
+| "What's the weather?" / "will it rain tomorrow in Philly?" / "what's the weather this week?" | weather (Open-Meteo, no API key needed) |
+
+Web browsing is read-only on purpose: she only loads pages (plain GET requests), never sends forms, signs in,
+buys or downloads anything, closes pop-ups, and won't open pages on your PC or home network. Each page has a
+time limit and she opens at most 3 pages per request. She reads pages by their address, not the tab you have
+open. Settings are under `tools.browse` in `config.yaml`; remove `browse` from `tools.groups` to turn it off.
+
+Weather is the one other online lookup besides browsing: she asks [Open-Meteo](https://open-meteo.com) (free,
+no account or API key) and sends only the place name, or your coordinates. Set your home city once in
+`config.local.yaml` (`tools.weather.location: Philadelphia`, or `"Jamison, PA"`, or `"40.25, -75.08"`) so
+"what's the weather?" works without naming a place; with none set she asks you which city. Temperatures are in
+Fahrenheit (wind in mph) by default; set `tools.weather.units: celsius` for Celsius and km/h. Remove `weather`
+from `tools.groups` to turn it off.
 
 ### Pulsar (your music player)
 

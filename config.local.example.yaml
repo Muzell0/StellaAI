@@ -18,6 +18,10 @@ knowledge:
     #   path: D:\School\notes
   # watch_folder: C:\Users\you\Documents\Stella Inbox   # drop notes/docs here and she learns them (read-only)
 
+# tools:
+#   weather:
+#     location: Philadelphia        # your home city for "what's the weather?" (or "Jamison, PA", or "40.25, -75.08")
+
 # audio:
 #   input_device: 1               # mic number from: python scripts/check_setup.py
 
