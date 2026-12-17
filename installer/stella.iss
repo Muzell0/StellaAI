@@ -91,12 +91,18 @@ begin
   end;
 end;
 
+function BadFolderText(): String;
+begin
+  Result := 'That folder already has other things in it (or a copy of Stella this setup didn''t make). ' +
+    'Pick an empty folder, or the folder this setup installed Stella in before.';
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = wpSelectDir) and not IsOurFolderOrEmpty(WizardDirValue) then begin
-    MsgBox('That folder already has other things in it (or a copy of Stella this setup didn''t make). ' +
-      'Pick an empty folder, or the folder this setup installed Stella in before.', mbError, MB_OK);
+  { Only in the wizard: a silent install has nobody to click this box (PrepareToInstall stops it instead). }
+  if (CurPageID = wpSelectDir) and not WizardSilent and not IsOurFolderOrEmpty(WizardDirValue) then begin
+    MsgBox(BadFolderText(), mbError, MB_OK);
     Result := False;
   end;
 end;
@@ -116,8 +122,14 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopStella(ExpandConstant('{app}'));
   Result := '';
+  { Checked again here for silent installs (/DIR=...): they skip the folder page, and this stops them cleanly
+    (exit code 7) before anything in the folder is touched. }
+  if not IsOurFolderOrEmpty(ExpandConstant('{app}')) then begin
+    Result := BadFolderText();
+    exit;
+  end;
+  StopStella(ExpandConstant('{app}'));
 end;
 
 function StepCode(Step: String): Integer;

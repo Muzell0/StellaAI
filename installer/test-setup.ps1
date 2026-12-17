@@ -33,9 +33,15 @@ function Show-Log {
 function Install($name, $target = $Dir) {
     Write-Host "`n== $name =="
     $t = Get-Date
-    $p = Start-Process -FilePath $Setup -Wait -PassThru -ArgumentList @(
+    $p = Start-Process -FilePath $Setup -PassThru -ArgumentList @(
         "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$target`"", "/TASKS=desktopicon",
         "/LOG=`"$(Join-Path $Logs ($name -replace '\W', '-')).log`"")
+    # A silent setup stuck on a box nobody can see would wait forever: give up after 30 minutes.
+    if (-not $p.WaitForExit(30 * 60 * 1000)) {
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        Write-Host "  setup hung (killed after 30 minutes)"
+        return -1
+    }
     Write-Host ("  took {0:N0}s, exit code {1}" -f ((Get-Date) - $t).TotalSeconds, $p.ExitCode)
     return $p.ExitCode
 }
@@ -43,7 +49,8 @@ function Uninstall($name, [string[]] $extra = @()) {
     Write-Host "`n== $name =="
     $u = Join-Path $Dir "unins000.exe"
     Check "uninstaller is there" (Test-Path $u)
-    Start-Process -FilePath $u -Wait -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + $extra) | Out-Null
+    $p = Start-Process -FilePath $u -PassThru -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + $extra)
+    if (-not $p.WaitForExit(5 * 60 * 1000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Write-Host "  uninstaller hung (killed)" }
     # The uninstaller hands off to a copy of itself in TEMP and returns at once: wait for that copy to finish.
     foreach ($i in 1..180) { if (-not (Test-Path $Key) -and -not (Test-Path $Dir)) { break }; Start-Sleep 1 }
 }
