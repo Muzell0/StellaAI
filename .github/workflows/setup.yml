@@ -1,0 +1,76 @@
+# Builds Stella-Setup.exe, tries it on a throwaway Windows machine, and puts it on the rolling
+# "Latest build" release, so the README's download link always gives the newest setup.
+# Copied from Parallax's setup.yml. Releases don't count against the Actions artifact storage quota,
+# so this never uses upload-artifact.
+#
+# It only runs when the setup itself changes. Code changes don't need a new setup file: the setup
+# downloads the newest code from GitHub when it runs, and Stella updates herself each time she opens.
+# Pull requests that change the setup get the build and the test, but never touch the release.
+name: Setup build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "installer/**"
+      - "assets/icon/stella.ico"
+      - ".github/workflows/setup.yml"
+  pull_request:
+    paths:
+      - "installer/**"
+      - "assets/icon/stella.ico"
+      - ".github/workflows/setup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: setup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build Stella-Setup.exe
+        shell: pwsh
+        run: |
+          ./installer/build.ps1
+          "Setup: {0:N1} MB" -f ((Get-Item dist/Stella-Setup.exe).Length / 1MB)
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Install, run again on top, uninstall (keeping data), install again, uninstall (deleting data),
+      # and refuse a folder it didn't make. No brain download here: Ollama's 5 GB model is its own step.
+      - name: Try the setup
+        shell: pwsh
+        env:
+          STELLA_SETUP_BRANCH: ${{ github.head_ref || github.ref_name }}
+          # The setup clones this private repo: on this throwaway machine, git gets the job's token this way
+          # (inherited by the setup and its steps, never written to a config file).
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+        run: ./installer/test-setup.ps1
+
+      - name: Publish rolling "latest" release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>$null
+          gh release create latest dist/Stella-Setup.exe --prerelease --target $env:GITHUB_SHA `
+            --title "Latest build" `
+            --notes "Built from $($env:GITHUB_SHA.Substring(0,7)). Download Stella-Setup.exe below and run it. This PC needs to be signed in to GitHub, since the setup downloads Stella from this private repo. Windows may say 'Windows protected your PC': click More info, then Run anyway. You can delete the setup file afterwards."

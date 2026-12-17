@@ -39,3 +39,7 @@ Thumbs.db
 
 # ---- Hardware secrets (Wi-Fi password, remote token) ----
 hardware/**/secrets.h
+
+# ---- Installer (built by installer/build.ps1) ----
+dist/
+.stella-setup

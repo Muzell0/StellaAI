@@ -1,5 +1,7 @@
 # Stella
 
+**Download:** [Stella-Setup.exe](https://github.com/Muzell0/StellaAI/releases/download/latest/Stella-Setup.exe) (installer). The repo is private, so be signed in to GitHub in your browser.
+
 A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and she answers out loud. No cloud, no subscriptions, nothing leaves your machine (unless you choose a cloud voice).
 
 ```
@@ -9,7 +11,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
                               starts talking before she's done thinking
 ```
 
-> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, uses tools (timers, alarms, apps, sites, PC stats, media), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs). Next up: interrupting her mid-sentence (barge-in). See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. Next up: a tray icon, Google Calendar and phone access. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it's built
 
@@ -26,9 +28,29 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 
 The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
 
-## Setup (Windows)
+## Install
 
-Built and tuned for an RTX 4080 Laptop (12GB VRAM). Works on any Nvidia GPU with 8GB+, or even CPU (slower).
+Download `Stella-Setup.exe` from the link at the top (the **Latest build** release) and run it. It's a normal Windows setup:
+
+- pick the folder (default `%LOCALAPPDATA%\Programs\Stella`, no admin needed),
+- choose whether to install Ollama and download her brain (Qwen3 8B, about 5 GB; on by default), whether to put a shortcut on the desktop, and whether to start Stella with Windows (minimized and listening, off by default),
+- it downloads Stella from GitHub (this PC must be signed in to GitHub), sets up a Python just for Stella, and installs her packages (PyTorch with CUDA on an Nvidia PC, her voice and ears, her hidden browser),
+- it adds Stella to the Start menu and to Settings > Apps, and offers to open her when it's done.
+
+All in, it's about 10 GB and can take 20 minutes or more, most of it downloads. Her ears and voice download their models (about 1 GB) the first time she starts.
+
+Windows may say **"Windows protected your PC"** because the setup isn't signed: click **More info**, then **Run anyway**.
+
+Delete the setup file afterwards. Stella updates herself from GitHub every time she opens, and running the setup again repairs an install.
+
+**Uninstall:** Settings > Apps > Stella > Uninstall. It asks whether to delete her saved data (her memory of your chats, the facts she knows about you, your alarms and settings). Say No and they wait in `%APPDATA%\Stella\kept`, then come back if you install her again. Ollama is its own app: uninstall it separately if you want it gone too.
+
+Build the setup: `powershell -ExecutionPolicy Bypass -File installer\build.ps1` (needs Inno Setup 6). It lands in `dist\`. Try it in a throwaway folder (install, again on top, uninstall, reinstall, uninstall) with `powershell -ExecutionPolicy Bypass -File installer\test-setup.ps1`; it won't run on a PC that already has Stella installed.
+GitHub Actions builds and tests it whenever `installer/` changes, and replaces the **Latest build** release when that lands on `main` (or by hand from the Actions tab). Code changes don't need a new setup: it always downloads the newest code.
+
+## Manual setup (for working on Stella)
+
+Built and tuned for an RTX 4080 Laptop (12GB VRAM). Works on any Nvidia GPU with 8GB+, or even CPU (slower). This is the long way round, for a copy you change yourself; `python main.py` in it never updates itself.
 
 ### 1. Install the basics
 
@@ -347,7 +369,11 @@ Check the timing line after each reply. If `first word` is big, the LLM is the b
 
 ```
 StellaAI/
-├── main.py                 the main loop
+├── main.py                 boot: loads everything, then runs the mode you picked
+├── launch.py               what Stella.exe runs: update from GitHub, then main.py
+├── updater.py              self-update for installed copies (only ever a clean copy of main)
+├── Stella.exe              tiny launcher for installed copies (source in launcher/)
+├── installer/              Stella-Setup.exe: Inno Setup script, its steps, build and test scripts
 ├── config.yaml             all settings (shared defaults)
 ├── config.local.yaml       YOUR settings and note folders (gitignored; start from config.local.example.yaml)
 ├── prompts/stella_system.md   Stella's personality
@@ -355,6 +381,8 @@ StellaAI/
 ├── prompts/about_me.md     private notes about you (gitignored; start from about_me.example.md)
 ├── models/                 wake word model goes here (hey_stella.onnx)
 ├── stella/
+│   ├── core.py             one turn: your words in, her spoken reply out (shared by every mode)
+│   ├── modes.py            typing, push-to-talk and hands-free loops
 │   ├── listener.py         hands-free: always-on mic, wake, follow-up, barge-in
 │   ├── echo.py             echo canceller + speakers-vs-headphones detection
 │   ├── wake.py             "Hey Stella" model + name check
@@ -387,7 +415,7 @@ StellaAI/
 │   ├── transcribe_videos.py  turn a folder/zip of videos into one transcript
 │   └── remote_token.py     make a token for the keychain remote
 ├── hardware/esp32_remote/  the keychain remote: ESP32 sketch + setup notes
-├── tests/                  run with: python -m pytest
+├── tests/                  run with: python -m pytest (GitHub Actions runs them too)
 └── docs/                   ROADMAP.md, VOICES.md, WAKE_WORD.md
 ```
 
