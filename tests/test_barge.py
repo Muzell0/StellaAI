@@ -4,7 +4,7 @@ import queue
 
 import numpy as np
 
-import main
+from stella import core, modes
 from stella.echo import EchoMeter, PassThrough
 from stella.listener import CAPTURE, SPEAKING, Listener
 from stella.player import AudioOut
@@ -113,12 +113,12 @@ def test_false_alarms_make_her_harder_to_interrupt():
 
 def test_own_echo_and_stop_words():
     said = "The universe is expanding, and every galaxy is moving away from every other galaxy."
-    assert main.is_own_echo("every galaxy is moving away", said, [])
-    assert main.is_own_echo("", said, [])
-    assert not main.is_own_echo("wait, tell me more about the galaxy thing", said, [])
-    assert not main.is_own_echo("is the universe expanding forever", said, [])   # her words, his question
-    assert main.is_stop("Stella, stop.") and main.is_stop("okay okay") and main.is_stop("Hey Stella, never mind")
-    assert not main.is_stop("stop the timer")
+    assert core.is_own_echo("every galaxy is moving away", said, [])
+    assert core.is_own_echo("", said, [])
+    assert not core.is_own_echo("wait, tell me more about the galaxy thing", said, [])
+    assert not core.is_own_echo("is the universe expanding forever", said, [])   # her words, his question
+    assert core.is_stop("Stella, stop.") and core.is_stop("okay okay") and core.is_stop("Hey Stella, never mind")
+    assert not core.is_stop("stop the timer")
 
 
 # ---------------------------------------------------------------- the whole turn
@@ -169,7 +169,7 @@ def _stella(cut_after):
     ref = [None]
     b = Brain()
     spk = CutSpeaker(ref, cut_after)
-    st = main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, b, spk)
+    st = core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, b, spk)
     ref[0] = st
     return st, b, spk
 
@@ -255,8 +255,8 @@ def test_hands_free_barge_in_conversation(monkeypatch):
            "audio": {"silence_seconds": 0.6}, "vad": {"threshold": 0.5},
            "wake": {"mode": "name", "follow_up_seconds": 6, "sounds": True}}
     spk, brain = Spk(), B()
-    st = main.Stella(cfg, brain, spk)
-    t = threading.Thread(target=main.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
+    st = core.Stella(cfg, brain, spk)
+    t = threading.Thread(target=modes.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
     t.start()
     while FakeListener.instance is None or not hasattr(FakeListener.instance, "on_barge"):
         pass

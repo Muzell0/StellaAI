@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main  # noqa: E402
+from stella import core  # noqa: E402
 from stella.web import Bus, WebServer  # noqa: E402
 
 
@@ -132,7 +132,7 @@ def test_stella_publishes_a_whole_turn():
     bus = Bus()
     q = bus.subscribe()
     cfg = {"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}
-    st = main.Stella(cfg, ToolBrain(), FakeSpeaker(), bus=bus)
+    st = core.Stella(cfg, ToolBrain(), FakeSpeaker(), bus=bus)
     st.respond("studio rules", time.perf_counter(), via="typed")
     events = []
     while not q.empty():

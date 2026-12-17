@@ -1,0 +1,34 @@
+# Runs Stella's tests on every change to her code. No GPU, mic or speakers here: the tests use fakes for
+# those, so only the light packages are installed (not PyTorch, Whisper or her voices).
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["**.py", "requirements.txt", "config.yaml", "prompts/**", "stella/web/**", "tests/**", ".github/workflows/tests.yml"]
+  pull_request:
+    paths: ["**.py", "requirements.txt", "config.yaml", "prompts/**", "stella/web/**", "tests/**", ".github/workflows/tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Packages
+        run: |
+          pip install pytest PyYAML numpy httpx openai python-dotenv psutil soundfile playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Tests
+        run: python -m pytest -q

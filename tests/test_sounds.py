@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main  # noqa: E402
+from stella import core  # noqa: E402
 from stella import sounds  # noqa: E402
 from stella.player import AudioOut  # noqa: E402
 from stella.sounds import ThinkingCue  # noqa: E402
@@ -189,7 +189,7 @@ class SoundSpeaker:
 def _stella(brain, voice=True, **wake):
     cfg = {"assistant": {"name": "Stella"}, "debug": {"show_timings": False}, "tts": {},
            "wake": {"sounds": True, **wake}}
-    st = main.Stella(cfg, brain, SoundSpeaker())
+    st = core.Stella(cfg, brain, SoundSpeaker())
     st.ui_sounds = voice
     st._thinking = _cue([])
     st._thinking._start = lambda: st.speaker.thinking(True)
