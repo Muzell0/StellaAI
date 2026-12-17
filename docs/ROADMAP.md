@@ -24,6 +24,7 @@
 - [x] Wake and sleep chimes; she never hears herself while talking
 - [x] Barge-in: start talking and Stella stops to listen (echo canceller, auto speakers/headphones detection, remembers only what she said, false-alarm pickup)
 - [x] Thinking sound / more sound effects (soft pulse when a reply is slow, timer ding, "didn't catch that" blip)
+- [x] Windows installer (Stella-Setup.exe): her own Python, Ollama and her brain, Start menu, start with Windows, uninstall that keeps your data if you want; updates herself on launch
 - [ ] Run as a background app with a tray icon
 
 ## Phase 3: Tools (Stella actually does stuff) (in progress)
@@ -35,7 +36,7 @@
 - [x] Weather (Open-Meteo, no API key: now, tomorrow, a weekday, the week)
 - [x] Media control: play/pause, next/previous, volume (media keys, works with Spotify and YouTube)
 - [ ] Google Calendar
-- [ ] Web search (online mode, opt-in)
+- [x] Web lookups: read pages and search, read-only and opt-out (Playwright, headless Chromium)
 
 ## Phase 4: Memory + personality
 - [x] Conversation log she can search, and resuming after a restart
@@ -55,4 +56,5 @@
 - [ ] Clap detection (Iron Man 2 style)
 - [ ] Smart home control (Home Assistant / smart plugs)
 - [x] Plug-and-play voices: Kokoro, Chatterbox (own venv, auto-started server), ElevenLabs, any OpenAI-style server; voice bake-off script
-- [ ] Custom voice (clone or design Stella's own voice)
+- [x] Custom voice tooling: record, prep and check a clip for Chatterbox to clone, or blend Kokoro voices (scripts/make_voice.py, tts.custom_voice)
+- [ ] Pick and record Stella's final voice

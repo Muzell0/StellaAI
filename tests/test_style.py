@@ -155,7 +155,7 @@ def test_stuck_line_is_gone_from_memory_entirely():
 
 def test_uh_huh_replay():
     """His exact 5:53 run: he said "Uh-huh", her whole reply was the stuck line, and the fallback said it anyway."""
-    import main
+    from stella import core
     leg = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
 
     class Brain:
@@ -174,7 +174,7 @@ def test_uh_huh_replay():
         def wait(self): pass
 
     spk = Spk()
-    main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk).respond("Uh-huh.", 0.0)
+    core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk).respond("Uh-huh.", 0.0)
     from stella.style import QUICK_REPLIES
     assert len(spk.said) == 1 and spk.said[0] in QUICK_REPLIES
 

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import main  # noqa: E402
+from stella import core, modes  # noqa: E402
 import stella.listener as listener_mod  # noqa: E402
 import stella.vad as vad_mod  # noqa: E402
 from stella import remote  # noqa: E402
@@ -266,12 +266,12 @@ def test_remote_presses_in_the_hands_free_loop(monkeypatch):
            "audio": {"silence_seconds": 0.6}, "vad": {"threshold": 0.5},
            "wake": {"mode": "name", "follow_up_seconds": 6, "sounds": True, "barge_in": "off"}}
     speaker, brain = FakeSpeaker(), FakeBrain()
-    st = main.Stella(cfg, brain, speaker)
+    st = core.Stella(cfg, brain, speaker)
     settled = []
     st.settle_cut = settled.append
     st.cut_info = {"user": "long story", "heard": "Okay so", "unspoken": ["the rest"], "tools": [], "how": "remote"}
 
-    t = threading.Thread(target=main.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
+    t = threading.Thread(target=modes.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
     t.start()
     while FakeListener.instance is None:
         pass
@@ -291,9 +291,9 @@ def test_remote_presses_in_the_hands_free_loop(monkeypatch):
     assert brain.heard == ["tell me a joke", "what's the weather"]
     assert speaker.chimes[:2] == ["wake", "wake"] and "sleep" in speaker.chimes
     calls = lis.calls
-    assert calls.count(("capture", main.REMOTE_LISTEN_SECONDS)) == 2
+    assert calls.count(("capture", modes.REMOTE_LISTEN_SECONDS)) == 2
     talk = calls.index(("hold", True))
-    assert calls[talk + 1] == ("capture", main.REMOTE_LISTEN_SECONDS)
+    assert calls[talk + 1] == ("capture", modes.REMOTE_LISTEN_SECONDS)
     assert ("finish",) in calls[talk:] and ("hold", False) in calls[talk:]
     stop_at = len(calls) - 1 - calls[::-1].index(("idle",))
     assert stop_at > talk
@@ -309,7 +309,7 @@ def test_remote_press_mid_reply_cuts_her_off_and_keeps_what_she_said(monkeypatch
             self.cut += 1
             return "Sure, so the", ["rest of it."]
 
-    st = main.Stella(cfg, FakeBrain(), CutSpeaker())
+    st = core.Stella(cfg, FakeBrain(), CutSpeaker())
     st.interrupt("remote")                         # not mid-reply: nothing happens
     assert st.cut_info is None
     st._responding = True

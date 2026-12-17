@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main  # noqa: E402
+from stella import core, modes  # noqa: E402
 import stella.listener as listener_mod  # noqa: E402
 import stella.vad as vad_mod  # noqa: E402
 
@@ -86,9 +86,9 @@ def test_full_hands_free_conversation(monkeypatch):
         "vad": {"threshold": 0.5},
     }
     speaker, brain = FakeSpeaker(), FakeBrain()
-    st = main.Stella(cfg, brain, speaker)
+    st = core.Stella(cfg, brain, speaker)
 
-    t = threading.Thread(target=main.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
+    t = threading.Thread(target=modes.run_hands_free, args=(st, FakeSTT(), None), daemon=True)
     t.start()
     while FakeListener.instance is None:
         pass
@@ -121,7 +121,7 @@ def test_full_hands_free_conversation(monkeypatch):
 
 
 def test_repeated_line_is_not_spoken_again():
-    import main
+    from stella import core, modes
     leg = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
 
     class Brain:
@@ -139,13 +139,13 @@ def test_repeated_line_is_not_spoken_again():
         def wait(self): pass
 
     spk = Spk()
-    st = main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
+    st = core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
     st.respond("when do classes start", 0.0)
     assert spk.said == ["Go to class."]
 
 
 def _stella_with(reply_parts, history, tools_used=()):
-    import main
+    from stella import core, modes
 
     class Brain:
         def __init__(self):
@@ -163,7 +163,7 @@ def _stella_with(reply_parts, history, tools_used=()):
         def wait(self): pass
 
     spk = Spk()
-    st = main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
+    st = core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), spk)
     return st, spk
 
 
@@ -200,7 +200,7 @@ def test_empty_reply_is_flagged_not_silent(capsys):
 
 def test_replayed_reply_is_caught_before_she_says_it():
     """His 1:05 AM run: "I visited Rome and Naples" got the dog reply from two turns back, word for word."""
-    import main
+    from stella import core, modes
     dog = "[chuckle] Yeah, yeah. You're the kind of cool that makes your dog roll over and beg for a treat. Keep it up."
     fresh = "Naples too? Then you've had real pizza, and everything here is a downgrade."
 
@@ -223,14 +223,14 @@ def test_replayed_reply_is_caught_before_she_says_it():
         def wait(self): pass
 
     b, spk = Brain(), Spk()
-    main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, b, spk).respond("I visited Rome and Naples.", 0.0)
+    core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, b, spk).respond("I visited Rome and Naples.", 0.0)
     assert len(b.nudges) == 2 and b.nudges[1]                 # asked once more, with a nudge
     assert " ".join(spk.said).split() == fresh.split()        # only the fresh reply is spoken
     assert not any("dog" in s or "Yeah" in s for s in spk.said)
 
 
 def test_tool_turns_are_never_retried():
-    import main
+    from stella import core, modes
 
     class Brain:
         history = [{"role": "assistant", "content": "Timer set for five minutes, starting right now."}]
@@ -248,7 +248,7 @@ def test_tool_turns_are_never_retried():
         def say(self, t): self.said.append(t)
         def wait(self): pass
 
-    main.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), Spk()).respond("5 min timer", 0.0)
+    core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, Brain(), Spk()).respond("5 min timer", 0.0)
     assert Brain.calls == 1
 
 
