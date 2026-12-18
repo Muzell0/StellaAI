@@ -121,7 +121,7 @@ def test_full_hands_free_conversation(monkeypatch):
 
 
 def test_repeated_line_is_not_spoken_again():
-    from stella import core, modes
+    from stella import core
     leg = "You're gonna be busy, so don't let me catch you skipping leg day or anything."
 
     class Brain:
@@ -145,7 +145,7 @@ def test_repeated_line_is_not_spoken_again():
 
 
 def _stella_with(reply_parts, history, tools_used=()):
-    from stella import core, modes
+    from stella import core
 
     class Brain:
         def __init__(self):
@@ -200,7 +200,7 @@ def test_empty_reply_is_flagged_not_silent(capsys):
 
 def test_replayed_reply_is_caught_before_she_says_it():
     """His 1:05 AM run: "I visited Rome and Naples" got the dog reply from two turns back, word for word."""
-    from stella import core, modes
+    from stella import core
     dog = "[chuckle] Yeah, yeah. You're the kind of cool that makes your dog roll over and beg for a treat. Keep it up."
     fresh = "Naples too? Then you've had real pizza, and everything here is a downgrade."
 
@@ -230,7 +230,7 @@ def test_replayed_reply_is_caught_before_she_says_it():
 
 
 def test_tool_turns_are_never_retried():
-    from stella import core, modes
+    from stella import core
 
     class Brain:
         history = [{"role": "assistant", "content": "Timer set for five minutes, starting right now."}]
