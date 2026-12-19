@@ -65,7 +65,7 @@ vad:
   threshold: 0.5                  # how sure the voice detector must be that it's speech (0 to 1)
 
 tts:
-  engine: kokoro               # kokoro / chatterbox / elevenlabs / openai / pyttsx3 / none (text only). See docs/VOICES.md
+  engine: kokoro               # kokoro / chatterbox / elevenlabs / openai / voicestudio / pyttsx3 / none (text only). See docs/VOICES.md
   lead_in_seconds: 0.0         # silence before each reply; try 0.15 if a Bluetooth headset clips her first word
   pauses:                      # breathing room between chunks, in seconds
     sentence: 0.22             # after . ! ?
@@ -81,6 +81,7 @@ tts:
     clip: ""                     # a clip Chatterbox clones, like voices/stella.wav (record or prep one: scripts/make_voice.py)
     kokoro_voice: ""             # a blended Kokoro voice, like voices/stella.pt (scripts/make_voice.py blend)
     elevenlabs_voice_id: ""      # a voice you designed or cloned on ElevenLabs (or ELEVENLABS_VOICE_ID in .env)
+    voicestudio_voice: ""        # the name of a voice you cloned or designed in Voice Studio
   pronounce: {}                # fix words she says wrong. Put yours in config.local.yaml, e.g.
                                #   Angelo: /ˈanʤəlˌQ/     exact sounds (Kokoro phonemes, see README)
                                #   Zettlab: Zet lab        or just a sound-it-out spelling
@@ -100,6 +101,10 @@ tts:
     base_url: http://127.0.0.1:8880/v1
     model: tts-1
     voice: alloy
+  voicestudio:                 # Voice Studio, the local voice app. Open it first; it answers on port 3900
+    base_url: http://127.0.0.1:3900/v1
+    model: tts-1                 # tts-1 = whichever engine is picked in Voice Studio, or name one (omnivoice)
+    voice: default               # a voice saved in Voice Studio, by name. default = its own voice
   pyttsx3:
     rate: 185
 

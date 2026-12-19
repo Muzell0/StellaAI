@@ -8,6 +8,7 @@ Her voice is swappable. Pick one with `tts.engine` (put it in `config.local.yaml
 | `chatterbox` | your GPU, own venv | more human, laughs/sighs, can clone a voice | ~0.3 to 1 s per sentence | free | below |
 | `elevenlabs` | their cloud | the best out there | fast | free tier ~10 min/month, then paid | API key |
 | `openai` | any OpenAI-style voice server | depends on the server | depends | depends | point `base_url` at it |
+| `voicestudio` | your GPU, the Voice Studio app | your own cloned or designed voice | about a sentence at a time | free | open the app |
 | `pyttsx3` | Windows | robotic | instant | free | none |
 
 If the engine you picked can't start (missing venv, bad key, no internet), Stella tells you why and falls back to Kokoro instead of going silent.
@@ -99,6 +100,7 @@ tts:
     clip: voices/stella.wav          # Chatterbox clones this clip
     kokoro_voice: voices/stella.pt   # Kokoro uses this blended voice
     elevenlabs_voice_id: ""          # ElevenLabs uses this voice (or ELEVENLABS_VOICE_ID in .env)
+    voicestudio_voice: ""            # Voice Studio uses this saved voice (by name)
 ```
 
 Set only the ones you have. A file that's missing (or the wrong kind) is skipped with a warning at boot, and that engine keeps its stock voice, so a typo never leaves her silent. With Chatterbox, the boot log also tells you if the clip is too short, clipped, too quiet, or noisy.
@@ -169,3 +171,25 @@ tts:
 ```
 
 Stella asks for WAV and adapts to whatever sample rate the server sends.
+
+---
+
+## Voice Studio (local, your own voice)
+
+[Voice Studio](https://github.com/debpalash/VoiceStudio) is a desktop app that clones a voice from a 5 to 15 second clip, or designs one from a description, and runs it on your GPU. Make her voice in the app and save it (say, as Stella), keep the app open, then in `config.local.yaml`:
+
+```yaml
+tts:
+  engine: voicestudio
+  custom_voice:
+    voicestudio_voice: Stella     # the voice's name in Voice Studio
+```
+
+That's all: the address (`http://127.0.0.1:3900/v1`) and model are filled in. `model: tts-1` uses whichever engine is picked in Voice Studio; put an engine name like `omnivoice` under `tts.voicestudio.model` to pin one.
+
+Things to know:
+
+- It makes a sentence at a time, so her first word comes a little later than with Kokoro.
+- It shares the GPU with her brain and Whisper. On a 12 GB card the default engine (about 6 GB) gets tight next to an 8B model; the lighter OmniVoice GGUF engine in Voice Studio, or its "offload to RAM after generation" setting, helps.
+- If the app isn't open when she boots, she says so and falls back to Kokoro.
+- The default OmniVoice weights are for non-commercial use, which is fine for her.

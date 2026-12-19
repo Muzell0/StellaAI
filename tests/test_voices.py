@@ -159,3 +159,81 @@ def test_fallback_skips_voices_that_are_not_installed(monkeypatch):
     msgs = []
     assert voices.make_voice({"engine": "kokoro"}, say=msgs.append) is None
     assert msgs[-1] == "[voice] no voice could start; text only"
+
+
+# ---------------------------------------------------------------------------- Voice Studio
+
+@pytest.fixture
+def fake_voice_studio():
+    """A pretend Voice Studio: OpenAI-style speech, but it only knows its own voices."""
+    seen = []
+    tone = voices.encode_wav((0.2 * np.sin(np.arange(1200) / 8)).astype(np.float32), 24000)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            seen.append(body)
+            if body.get("voice") not in ("default", "Stella"):
+                msg = json.dumps({"error": {"message": f"Voice '{body.get('voice')}' was not found.",
+                                            "code": "voice_not_found"}}).encode()
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(msg)))
+                self.end_headers()
+                self.wfile.write(msg)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(tone)))
+            self.end_headers()
+            self.wfile.write(tone)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", free_port()), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}/v1", seen
+    httpd.shutdown()
+
+
+def test_voice_studio_fills_in_its_own_names(fake_voice_studio):
+    url, seen = fake_voice_studio
+    v = voices.VoiceStudioVoice({"base_url": url, "model": "", "voice": ""})
+    assert v.name == "voicestudio" and v.sample_rate == 24000
+    assert len(v.synth("hello")) > 0
+    assert seen[-1]["model"] == "tts-1" and seen[-1]["voice"] == "default"
+    assert seen[-1]["response_format"] == "wav"
+
+
+def test_voice_studio_uses_her_saved_voice(fake_voice_studio):
+    url, seen = fake_voice_studio
+    tts = {"engine": "voicestudio", "voicestudio": {"base_url": url},
+           "custom_voice": {"voicestudio_voice": "Stella"}}
+    v = voices.make_voice(tts, say=lambda m: None)
+    assert isinstance(v, voices.VoiceStudioVoice)
+    assert seen[-1]["voice"] == "Stella"
+
+
+def test_voice_studio_explains_what_went_wrong(fake_voice_studio):
+    url, _seen = fake_voice_studio
+    with pytest.raises(RuntimeError, match="not found"):
+        voices.VoiceStudioVoice({"base_url": url, "voice": "Nobody"})
+    with pytest.raises(RuntimeError, match="isn't running"):
+        voices.VoiceStudioVoice({"base_url": f"http://127.0.0.1:{free_port()}/v1"})
+
+
+def test_voice_studio_closed_falls_back_to_kokoro(monkeypatch):
+    msgs = []
+
+    class FakeKokoro:
+        name, direct, phonemes, sample_rate = "kokoro", False, True, 24000
+
+        def __init__(self, cfg):
+            pass
+
+    monkeypatch.setattr(voices, "KokoroVoice", FakeKokoro)
+    v = voices.make_voice({"engine": "voicestudio",
+                           "voicestudio": {"base_url": f"http://127.0.0.1:{free_port()}/v1"}}, say=msgs.append)
+    assert isinstance(v, FakeKokoro)
+    assert any("open the Voice Studio app" in m for m in msgs)
