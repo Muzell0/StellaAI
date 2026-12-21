@@ -98,3 +98,57 @@ def report(say=print, names: list[str] | None = None, mem: tuple[int, int] | Non
     if hogs:
         say(f"[boot] heads up: {', '.join(hogs)} {'is' if len(hogs) == 1 else 'are'} running and using GPU memory. "
             "Close what you can, or Stella will be slow.")
+
+
+# ---------------------------------------------------------------- picking her brain to fit the GPU
+# llm.model: auto picks from these by graphics memory, like Kelpie does. Each needs room for itself,
+# its 8k conversation, Whisper and Kokoro (Chatterbox needs ~3 GB more: pick a model by hand then).
+BRAIN_TIERS = [            # (at least this many MB of graphics memory, model)
+    (15500, "qwen3:14b"),  # 16 GB cards and up: smarter, still all on the GPU
+    (9500, "qwen3:8b"),    # 10-12 GB cards (Angelo's RTX 4080 Laptop): the tested default
+    (5500, "qwen3:4b"),    # 6-8 GB cards
+    (0, "qwen3:4b"),       # smaller cards: still the 4B; part of it runs on the CPU
+]
+UNKNOWN_GPU_BRAIN = "qwen3:8b"   # no Nvidia card to measure (AMD, Intel, or none): the old default
+
+
+def pick_brain(total_mb: int | None) -> str:
+    """The model for a GPU with `total_mb` of memory (None = couldn't tell)."""
+    if total_mb is None:
+        return UNKNOWN_GPU_BRAIN
+    return next(model for floor, model in BRAIN_TIERS if total_mb >= floor)
+
+
+def downloaded_models(base_url: str = "http://127.0.0.1:11434") -> list[str] | None:
+    """Models Ollama has, or None if it isn't answering."""
+    try:
+        import httpx
+        r = httpx.get(base_url.rstrip("/").removesuffix("/v1") + "/api/tags", timeout=2.0)
+        return [m.get("name", "") for m in r.json().get("models", [])]
+    except Exception:
+        return None
+
+
+def resolve_brain(llm_cfg: dict) -> str:
+    """llm.model, with "auto" turned into a real model: the one that fits this GPU, or, if that
+    isn't downloaded yet but another of her tier models is, that one (so she still starts)."""
+    model = str(llm_cfg.get("model") or "auto")
+    if model.lower() != "auto":
+        return model
+    mem = gpu_memory_mb()
+    want = pick_brain(mem[1] if mem else None)
+    have = downloaded_models(llm_cfg.get("base_url", "http://127.0.0.1:11434"))
+    if have is None or want in have:
+        return want
+    for _, other in BRAIN_TIERS + [(0, UNKNOWN_GPU_BRAIN)]:
+        if other in have:
+            return other
+    return want
+
+
+if __name__ == "__main__":
+    # The installer asks this which brain to download: python -m stella.gpucheck --pick-brain
+    import sys
+    if "--pick-brain" in sys.argv:
+        mem = gpu_memory_mb()
+        print(pick_brain(mem[1] if mem else None))

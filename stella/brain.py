@@ -40,6 +40,9 @@ class Brain:
         self.base_url = self.base_url.replace("://localhost", "://127.0.0.1")
         self.api_key = llm_cfg.get("api_key", "local")
         self.model = llm_cfg.get("model", "qwen3:8b")
+        if str(self.model).lower() == "auto":       # the best Qwen3 for this graphics card
+            from .gpucheck import resolve_brain
+            self.model = resolve_brain(llm_cfg)
         self.temperature = float(llm_cfg.get("temperature", 0.7))
         self.max_tokens = int(llm_cfg.get("max_tokens", 400))
         self.history_turns = int(llm_cfg.get("history_turns", 12))

@@ -25,6 +25,7 @@
 - [x] Barge-in: start talking and Stella stops to listen (echo canceller, auto speakers/headphones detection, remembers only what she said, false-alarm pickup)
 - [x] Thinking sound / more sound effects (soft pulse when a reply is slow, timer ding, "didn't catch that" blip)
 - [x] Windows installer (Stella-Setup.exe): her own Python, Ollama and her brain, Start menu, start with Windows, uninstall that keeps your data if you want; updates herself on launch
+- [x] Ideas from Kelpie (saykelpie.com): Whisper expects your names (her name, yours, stt.extra_words, your app shortcuts and installed apps), Whisper starts on what you said the moment you pause instead of after the full silence, and llm.model: auto picks the Qwen3 that fits the graphics card (installer too)
 - [ ] Run as a background app with a tray icon
 
 ## Phase 3: Tools (Stella actually does stuff) (in progress)

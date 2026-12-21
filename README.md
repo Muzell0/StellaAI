@@ -33,7 +33,7 @@ The latency trick: the brain streams its reply token by token, the reply gets cu
 Download `Stella-Setup.exe` from the link at the top (the **Latest build** release) and run it. It's a normal Windows setup:
 
 - pick the folder (default `%LOCALAPPDATA%\Programs\Stella`, no admin needed),
-- choose whether to install Ollama and download her brain (Qwen3 8B, about 5 GB; on by default), whether to put a shortcut on the desktop, and whether to start Stella with Windows (minimized and listening, off by default),
+- choose whether to install Ollama and download her brain (on by default): the Qwen3 that fits your graphics card, qwen3:14b on 16 GB cards and up, qwen3:8b on 10 to 12 GB (about 5 GB), qwen3:4b on smaller ones, whether to put a shortcut on the desktop, and whether to start Stella with Windows (minimized and listening, off by default),
 - it downloads Stella from GitHub (this PC must be signed in to GitHub), sets up a Python just for Stella, and installs her packages (PyTorch with CUDA on an Nvidia PC, her voice and ears, her hidden browser),
 - it adds Stella to the Start menu and to Settings > Apps, and offers to open her when it's done.
 

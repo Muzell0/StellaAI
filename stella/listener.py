@@ -21,6 +21,9 @@ It talks to the main loop through an events queue:
     ("segment", audio)     name mode: someone said something (might be for her, might not)
     ("command", audio)     what you said after waking her, or a follow-up
     ("timeout", None)      woken (or follow-up window) but you didn't say anything
+    ("early", audio)       you paused: here's what you said so far, so Whisper can start on it while
+                           we wait to be sure you're done. If you keep talking, a newer "early" comes
+                           later; the "segment"/"command" that follows is this same audio plus silence
     ("near", score)        wake word mode: something scored close to the threshold but not over
                            (one report per attempt; for tuning wake.threshold)
     ("barge", how)         he cut in while she was talking ("voice" or "wake"); recording him now
@@ -65,8 +68,10 @@ class Segmenter:
 
     def __init__(self, vad, threshold: float = 0.5, silence_seconds: float = 0.6,
                  start_frames: int = 2, preroll_seconds: float = 0.3, max_seconds: float = 20.0,
-                 min_speech_seconds: float = 0.2) -> None:
+                 min_speech_seconds: float = 0.2, early_seconds: float | None = None) -> None:
         self.vad = vad
+        # Hand over a sneak peek once you've been quiet this long (None = off). See Listener.
+        self.early_seconds = early_seconds
         self.threshold = threshold
         self.keep_threshold = max(0.15, threshold - 0.15)  # easier to keep going than to start
         self.silence_seconds = silence_seconds
@@ -83,12 +88,14 @@ class Segmenter:
         self.hot = 0
         self.quiet = 0.0
         self.speech_frames = 0
+        self.early_sent = False
         self._seg: list[np.ndarray] = []
         self._pre.clear()
         self.vad.reset()
 
     def feed(self, frame: np.ndarray):
-        """Returns None (still going), ("done", audio), or ("timeout", None)."""
+        """Returns None (still going), ("done", audio), ("timeout", None), or ("early", audio): a
+        pause long enough to start transcribing but not yet long enough to be sure he's done."""
         p = self.vad(frame)
         if not self.speaking:
             self._pre.append(frame)
@@ -108,6 +115,7 @@ class Segmenter:
         if p >= self.keep_threshold:
             self.quiet = 0.0
             self.speech_frames += 1
+            self.early_sent = False          # he's talking again: the last peek is stale
         else:
             self.quiet += FRAME_SECONDS
         if self.quiet >= self.silence_seconds or len(self._seg) >= self.max_frames:
@@ -119,6 +127,10 @@ class Segmenter:
             audio = np.concatenate(self._seg).astype(np.float32)
             self.reset(self.timeout)  # ready for the next utterance
             return ("done", audio)
+        if (self.early_seconds and not self.early_sent and self.quiet >= self.early_seconds
+                and self.speech_frames >= self.min_speech_frames):
+            self.early_sent = True
+            return ("early", np.concatenate(self._seg).astype(np.float32))
         return None
 
     def finish(self):
@@ -135,14 +147,15 @@ class Segmenter:
 class Listener:
     def __init__(self, events: queue.Queue, vad, wake_detector=None, *, wake_threshold: float = 0.5,
                  vad_threshold: float = 0.5, silence_seconds: float = 0.6, device=None,
-                 near_threshold: float | None = None) -> None:
+                 near_threshold: float | None = None, early_seconds: float | None = None) -> None:
         self.events = events
         self.wake = wake_detector              # None = name mode
         self.wake_threshold = wake_threshold
         self.near_threshold = near_threshold   # report almost-wakes at or above this (None = off)
         self._near_peak = 0.0
         self.device = device
-        self.seg = Segmenter(vad, threshold=vad_threshold, silence_seconds=silence_seconds)
+        self.seg = Segmenter(vad, threshold=vad_threshold, silence_seconds=silence_seconds,
+                             early_seconds=early_seconds)
         self.state = WAITING
         self._lock = threading.Lock()
         self._frames: queue.Queue[np.ndarray] = queue.Queue()
@@ -329,6 +342,9 @@ class Listener:
             if result is None:
                 return
             kind, audio = result
+            if kind == "early":   # still recording; the main loop can start transcribing this much
+                self.events.put(("early", audio))
+                return
             self.state = WAITING  # main loop decides what happens next
             if kind == "timeout":
                 self.events.put(("timeout", None))

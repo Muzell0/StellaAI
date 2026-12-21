@@ -144,6 +144,18 @@ switch ($Step) {
         # Her brain is llm.model in config.yaml (the first "model:" line there).
         $model = (Select-String -Path (Join-Path $Dest "config.yaml") -Pattern '^\s+model:\s*([^\s#]+)' | Select-Object -First 1).Matches[0].Groups[1].Value
         if (-not $model) { $model = "qwen3:8b" }
+        if ($model -eq "auto") {
+            # Pick the Qwen3 that fits this graphics card (stella/gpucheck.py: 16 GB+ 14B, 10-12 GB 8B, less 4B)
+            $venv = Join-Path $Dest ".venv\Scripts\python.exe"
+            $picked = ""
+            if (Test-Path $venv) {
+                Push-Location $Dest
+                try { $picked = (& $venv -m stella.gpucheck --pick-brain 2>$null | Select-Object -Last 1) } catch { }
+                Pop-Location
+            }
+            if ($picked -and $picked -match '^[\w.:-]+$') { $model = $picked.Trim() } else { $model = "qwen3:8b" }
+            Say "Picked her brain for this graphics card: $model"
+        }
         $have = (& $ollama list 2>$null) -join "`n"
         if ($have -match [regex]::Escape($model)) { Say "Her brain ($model) is already downloaded"; exit 0 }
         Say "Downloading her brain ($model)"

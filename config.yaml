@@ -16,7 +16,8 @@ llm:
   base_url: http://127.0.0.1:11434/v1   # use 127.0.0.1, not localhost (localhost adds ~2s on Windows)
   provider: auto               # auto / ollama / openai. auto = Ollama's native API on port 11434, OpenAI-style otherwise
   api_key: local               # local servers ignore this, but the client needs something
-  model: qwen3:8b              # any model your server has loaded
+  model: auto                  # auto = the best Qwen3 for your graphics card (16 GB+: qwen3:14b, 10-12 GB:
+                               #   qwen3:8b, less: qwen3:4b; can't tell: qwen3:8b). Or name any model your server has
   temperature: 0.7
   max_tokens: 400              # keeps spoken replies from rambling
   history_turns: 12            # how many back-and-forths Stella remembers this session
@@ -33,6 +34,12 @@ stt:
   compute_type: auto           # auto / float16 / int8_float16 / int8
   language: en
   hotwords: Stella             # words Whisper should expect (helps it hear her name right)
+  extra_words: []              # more words to expect: friends, games, places. Put yours in config.local.yaml,
+                               #   like [Marco, Pulsar, Singularity, Event Horizon]
+  bias_apps: true              # also expect the names of your apps (desktop shortcuts first, then Start Menu),
+                               #   so "open Roblox Studio" isn't heard as "row blocks studio"
+  early_transcribe: true       # start turning your words into text as soon as you pause, not after
+                               #   silence_seconds: her answer starts a few tenths of a second sooner
 
 audio:
   sample_rate: 16000
