@@ -83,3 +83,43 @@ def keep_segment(seg) -> bool:
     no_speech = getattr(seg, "no_speech_prob", 0.0) or 0.0
     logprob = getattr(seg, "avg_logprob", 0.0) or 0.0
     return not (no_speech > 0.6 and logprob < -1.0)
+
+
+class EarlyTranscriber:
+    """Starts Whisper on what he's said so far the moment he pauses (the listener's "early" event),
+    while the listener waits out the rest of silence_seconds to be sure he's done. If he was done,
+    the finished recording is that same audio plus silence, so the text is already (nearly) ready.
+    If he kept talking, the guess is thrown away and a newer one starts at his next pause.
+
+    One background worker, so guesses never pile up on the GPU."""
+
+    def __init__(self, stt) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.stt = stt
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt-early")
+        self._audio: np.ndarray | None = None
+        self._job = None
+        self.hits = 0
+
+    def start(self, audio: np.ndarray) -> None:
+        self._audio = audio
+        self._job = self._pool.submit(self.stt.transcribe, audio)
+
+    def clear(self) -> None:
+        self._audio, self._job = None, None
+
+    def transcribe(self, audio: np.ndarray) -> str:
+        """The text for a finished recording: the early guess if it covers all of his speech in it
+        (the rest is just trailing silence), otherwise a fresh transcription."""
+        early, job = self._audio, self._job
+        self.clear()
+        if (early is not None and job is not None and len(audio) >= len(early)
+                and np.array_equal(audio[: len(early)], early)):
+            try:
+                text = job.result()
+                self.hits += 1
+                return text
+            except Exception:
+                pass                     # fall through and try again the normal way
+        return self.stt.transcribe(audio)

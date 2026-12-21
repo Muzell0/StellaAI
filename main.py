@@ -52,6 +52,24 @@ DATA = ROOT / "data"   # her private files (conversation log, facts, alarms): gi
 
 # ---------------------------------------------------------------------- boot
 
+def tune_ears(stt, cfg: dict) -> None:
+    """Tell Whisper which names to expect (stella/bias.py). The config's words go in now; app names
+    are looked up in the background (Windows can take a few seconds to list them) and added after."""
+    from stella import bias
+
+    first = bias.config_words(cfg)
+    stt.hotwords = bias.build(first) or None
+    if not (cfg.get("stt", {}) or {}).get("bias_apps", True):
+        return
+
+    def add_apps() -> None:
+        apps = bias.installed_apps()
+        if apps:
+            stt.hotwords = bias.build(first, apps) or None
+
+    threading.Thread(target=add_apps, daemon=True, name="stt-bias").start()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Stella local voice assistant")
     parser.add_argument("--text", action="store_true", help="type instead of using the mic")
@@ -125,6 +143,10 @@ def main() -> int:
         print(f"[boot] memory: {known} fact{'s' if known != 1 else ''} about you (data/facts.md)"
               + (f", over the {facts.max_facts} limit, so only the first {facts.max_facts} are used"
                  if known > facts.max_facts else ""))
+    from stella.gpucheck import resolve_brain
+    if str(cfg["llm"].get("model") or "auto").lower() == "auto":   # pick the brain that fits this GPU
+        cfg["llm"]["model"] = resolve_brain(cfg["llm"])
+        print(f"[boot] brain: llm.model is auto, so {cfg['llm']['model']} (fits this graphics card)")
     print(f"[boot] connecting brain -> {cfg['llm'].get('model')} @ {cfg['llm'].get('base_url')}")
     brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
     brain.extra_prompt = voice_prompt(planned_tags(cfg["tts"]))   # can her voice laugh or sigh?
@@ -213,6 +235,7 @@ def main() -> int:
         print(f"[boot] loading Whisper '{cfg['stt'].get('model')}'...")
         stt = Transcriber(cfg["stt"])
         print(f"[boot] Whisper running on {stt.device} ({stt.compute_type})")
+        tune_ears(stt, cfg)
 
     hands_free = not args.text and not args.ptt and cfg["wake"].get("mode", "auto") != "off"
 

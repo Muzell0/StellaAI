@@ -132,6 +132,17 @@ def setup_wake(cfg: dict, forced: str | None):
     return "name", None
 
 
+def early_seconds(cfg: dict) -> float | None:
+    """How long a pause before Whisper starts on what he's said (stt.early_transcribe), or None.
+    About 40% of silence_seconds: long enough that a breath between words rarely sets it off,
+    short enough to save most of Whisper's time."""
+    if not (cfg.get("stt", {}) or {}).get("early_transcribe", True):
+        return None
+    silence = float((cfg.get("audio", {}) or {}).get("silence_seconds", 0.6))
+    early = round(max(0.15, silence * 0.4), 3)
+    return early if early < silence else None
+
+
 def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue | None = None) -> None:
     from stella.listener import Listener
     from stella.vad import load_vad
@@ -150,6 +161,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     vad = load_vad()
 
     events = events if events is not None else queue.Queue()   # the web page puts things here too
+    early = early_seconds(cfg)    # start Whisper when he pauses, before we're sure he's done
     listener = Listener(
         events, vad, detector,
         wake_threshold=float(wcfg.get("threshold", 0.5)),
@@ -157,7 +169,12 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         vad_threshold=float((cfg.get("vad", {}) or {}).get("threshold", 0.5)),
         silence_seconds=float(cfg["audio"].get("silence_seconds", 0.6)),
         device=cfg["audio"].get("input_device"),
+        early_seconds=early,
     )
+    ears = stt
+    if early and stt is not None:
+        from stella.stt import EarlyTranscriber
+        ears = EarlyTranscriber(stt)
     # Barge-in: she keeps listening while she talks, with her own voice subtracted from the mic.
     barge = str(wcfg.get("barge_in", "auto")).lower() not in ("off", "false", "no", "0")
     echo = None
@@ -304,6 +321,14 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                        if payload else "(headphones: she can't hear herself, so you can cut in any time)")
                 continue
 
+            if kind == "early":   # he paused: get Whisper going while we wait to be sure he's done
+                if hasattr(ears, "start"):
+                    ears.start(payload)
+                continue
+
+            if kind == "timeout" and hasattr(ears, "clear"):
+                ears.clear()
+
             if kind == "timeout" and st.cut_info is not None:
                 # Cut off, but nobody actually said anything: a noise, or her own echo. Pick back up.
                 info, st.cut_info = st.cut_info, None
@@ -325,7 +350,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
             if kind == "command":
                 st.state("hearing")
             t_end = time.perf_counter()
-            text = stt.transcribe(payload)
+            text = ears.transcribe(payload)
             t_heard = time.perf_counter()
 
             if kind == "command" and st.cut_info is not None:   # what he said when he cut her off

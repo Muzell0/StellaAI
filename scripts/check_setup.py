@@ -120,6 +120,10 @@ def check_llm() -> None:
         models = [m.id for m in client.models.list().data]
         print(f"{OK} LLM server at {cfg.get('base_url')} is up")
         want = cfg.get("model")
+        if str(want).lower() == "auto":
+            from stella.gpucheck import resolve_brain
+            want = resolve_brain(cfg)
+            print(f"{OK} llm.model is auto: '{want}' fits this graphics card")
         if want in models:
             print(f"{OK} model '{want}' is available")
         else:

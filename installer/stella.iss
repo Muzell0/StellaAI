@@ -40,7 +40,7 @@ CloseApplications=no
 WelcomeLabel2=This sets up Stella, your local voice assistant.%n%nIt downloads Stella from your private GitHub repo, so this PC needs to be signed in to GitHub (a sign-in window may pop up). It also sets up a Python just for Stella and her packages, and can install Ollama and download her brain.%n%nThat's a big download (about 10 GB with the brain) and can take 20 minutes or more.%n%nWhen it's done you can delete this setup file.
 
 [Tasks]
-Name: "brain"; Description: "Install Ollama and download Stella's brain (Qwen3 8B, about 5 GB)"; GroupDescription: "Her brain:"
+Name: "brain"; Description: "Install Ollama and download Stella's brain (Qwen3 sized to your graphics card, 3 to 9 GB)"; GroupDescription: "Her brain:"
 Name: "desktopicon"; Description: "Put a shortcut on the desktop"; GroupDescription: "Shortcuts:"
 Name: "startup"; Description: "Start Stella with Windows (minimized, listening)"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
@@ -167,14 +167,14 @@ var
   Code: Integer;
   Why: String;
 begin
-  WizardForm.StatusLabel.Caption := 'Installing Ollama and downloading Stella''s brain (about 5 GB, this is the long part)...';
+  WizardForm.StatusLabel.Caption := 'Installing Ollama and downloading Stella''s brain (3 to 9 GB, this is the long part)...';
   WizardForm.Refresh;
   Code := StepCode('brain');
   if Code = 0 then exit;
   if Code = 15 then
-    Why := 'Ollama couldn''t be installed. Get it from ollama.com, then run: ollama pull qwen3:8b'
+    Why := 'Ollama couldn''t be installed. Get it from ollama.com, then run Stella again: she tells you which brain to download'
   else
-    Why := 'Her brain didn''t finish downloading. Open a terminal and run: ollama pull qwen3:8b';
+    Why := 'Her brain didn''t finish downloading. Run this setup again to repair it, or open a terminal and run: ollama pull qwen3:8b';
   SuppressibleMsgBox('Stella is installed, but she needs her brain to answer.' + #13#10#13#10 + Why + #13#10#13#10 +
     'Details: ' + LogPath(), mbInformation, MB_OK, IDOK);
 end;
