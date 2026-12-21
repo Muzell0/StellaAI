@@ -25,8 +25,8 @@ def test_think_block_removed():
 
 
 def test_think_tags_split_across_chunks():
-    pieces = ["<th", "ink>reason", "ing stuff</th", "ink>", "Hi", " Angelo."]
-    assert "".join(stream(ThinkFilter(), pieces)) == "Hi Angelo."
+    pieces = ["<th", "ink>reason", "ing stuff</th", "ink>", "Hi", " Sam."]
+    assert "".join(stream(ThinkFilter(), pieces)) == "Hi Sam."
 
 
 def test_no_think_passthrough():
@@ -146,11 +146,11 @@ def test_comma_still_wins_over_pause_word():
 
 def test_pronunciations():
     from stella.speak import apply_pronunciations
-    p = {"Angelo": "/ˈanʤəlˌQ/", "Zettlab": "Zet lab"}
-    assert apply_pronunciations("Night, Angelo. Actually sleep.", p) == "Night, [Angelo](/ˈanʤəlˌQ/). Actually sleep."
-    assert apply_pronunciations("angelo's NAS is a Zettlab", p) == "[angelo](/ˈanʤəlˌQ/)'s NAS is a Zet lab"
+    p = {"Sam": "/sˈam/", "Zettlab": "Zet lab"}
+    assert apply_pronunciations("Night, Sam. Actually sleep.", p) == "Night, [Sam](/sˈam/). Actually sleep."
+    assert apply_pronunciations("sam's NAS is a Zettlab", p) == "[sam](/sˈam/)'s NAS is a Zet lab"
     assert apply_pronunciations("Angelina and angelic stay", p) == "Angelina and angelic stay"   # whole words only
-    assert apply_pronunciations("Hi Angelo", p, kokoro=False) == "Hi Angelo"                      # other voices skip phonemes
+    assert apply_pronunciations("Hi Sam", p, kokoro=False) == "Hi Sam"                      # other voices skip phonemes
 
 
 def test_bundling_for_slow_voices():

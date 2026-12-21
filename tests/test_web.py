@@ -30,7 +30,7 @@ def free_port():
 def server():
     bus, inbox = Bus(), queue.Queue()
     web = WebServer({"port": free_port()}, bus, inbox,
-                    hello=lambda: {"name": "Stella", "user": "Angelo", "tools": ["get_time"]},
+                    hello=lambda: {"name": "Stella", "user": "Sam", "tools": ["get_time"]},
                     timers=lambda: [{"id": 1, "name": "pizza timer", "seconds": 60, "ends_at": time.time() + 60}])
     web.start()
     yield web, bus, inbox
@@ -96,7 +96,7 @@ def test_live_events_with_history_replay(server):
     bus.emit("state", state="listening")
     t.join(timeout=3)
     hello, live = got
-    assert hello["type"] == "hello" and hello["user"] == "Angelo"
+    assert hello["type"] == "hello" and hello["user"] == "Sam"
     assert [h["type"] for h in hello["history"]] == ["user", "reply"]
     assert live["type"] == "state" and live["state"] == "listening"
 

@@ -7,7 +7,7 @@ assistant:
 
 # tts:
 #   pronounce:                    # if she says your name (or any word) wrong
-#     Angelo: /ˈanʤəlˌQ/          # exact sounds for the British voices (American voices: /ˈænʤəlˌO/)
+#     Siobhan: /ʃɪvˈɔːn/          # exact sounds (Kokoro's phoneme alphabet)
 #     Zettlab: Zet lab            # or a sound-it-out spelling
 
 knowledge:
@@ -20,7 +20,7 @@ knowledge:
 
 # tools:
 #   weather:
-#     location: Philadelphia        # your home city for "what's the weather?" (or "Jamison, PA", or "40.25, -75.08")
+#     location: Chicago             # your home city for "what's the weather?" (or "Springfield, IL", or "39.78, -89.65")
 
 # audio:
 #   input_device: 1               # mic number from: python scripts/check_setup.py

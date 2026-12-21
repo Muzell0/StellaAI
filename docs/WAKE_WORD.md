@@ -45,7 +45,7 @@ your browser.
 Move the file into the project's `models` folder:
 
 ```
-C:\Users\angelo\StellaAI\models\hey_stella.onnx
+C:\Users\you\StellaAI\models\hey_stella.onnx
 ```
 
 Restart Stella (`python main.py`). The boot screen should say

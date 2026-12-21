@@ -178,7 +178,7 @@ def _facts(ctx):
     "the vault instead.",
     {
         "fact": {"type": "string",
-                 "description": "One short sentence about him, like 'He lifts on Mondays.' or 'His dog is Luna.'"},
+                 "description": "One short sentence about him, like 'He lifts on Mondays.' or 'His dog is Biscuit.'"},
         "replaces": {"type": "string",
                      "description": "Only if this updates something you already remember (he lifts on Tuesdays "
                                     "now): a few words from the old fact, so it gets swapped out. Otherwise empty."},

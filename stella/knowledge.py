@@ -5,7 +5,7 @@ or a plain folder of .md files. Anyone running Stella can point her at their own
 
     knowledge:
       sources:
-        - name: Angelo Vault
+        - name: My Vault
           path: C:\\Users\\you\\Documents\\Obsidian\\My Vault
 
 How search works: every note is split into sections, and sections are ranked with BM25 (the

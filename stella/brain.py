@@ -58,7 +58,7 @@ class Brain:
         self.provider = provider
 
         self.name = assistant_cfg.get("name", "Stella")
-        self.user_name = assistant_cfg.get("user_name", "boss")
+        self.user_name = str(assistant_cfg.get("user_name") or "").strip() or "boss"   # no name set yet
         prompt_file = Path(assistant_cfg.get("system_prompt_file", "prompts/stella_system.md"))
         if not prompt_file.is_absolute():
             prompt_file = ROOT / prompt_file

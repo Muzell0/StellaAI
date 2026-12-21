@@ -43,7 +43,7 @@ def test_addresses_are_tidied(raw, want):
     assert browse.normalize_url(raw) == want
 
 
-@pytest.mark.parametrize("raw", ["", "file:///C:/Users/angelo/secrets.txt", "javascript:alert(1)",
+@pytest.mark.parametrize("raw", ["", "file:///C:/Users/you/secrets.txt", "javascript:alert(1)",
                                  "mailto:someone@example.com", "ftp://example.com/x",
                                  "https://user:pass@example.com/"])
 def test_bad_addresses_are_refused(raw):

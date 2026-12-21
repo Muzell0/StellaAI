@@ -27,12 +27,12 @@ def say(box, text):
 
 
 def test_log_writes_readable_transcript_and_searches_it(tmp_path):
-    log = ConversationLog(tmp_path / "conv", user="Angelo")
+    log = ConversationLog(tmp_path / "conv", user="Sam")
     log.add("I think I'm going with the 12TB drive for the NAS", "Solid. Start with one, add the second later.")
     log.add("what's two plus two", "Four.")
     day = time.strftime("%Y-%m-%d")
     md = (tmp_path / "conv" / f"{day}.md").read_text(encoding="utf-8")
-    assert "**Angelo:** I think I'm going with the 12TB drive" in md and "**Stella:** Four." in md
+    assert "**Sam:** I think I'm going with the 12TB drive" in md and "**Stella:** Four." in md
     box = ToolBox({}, memory=Memory(log, None))
     out = box.run("search_conversations", {"query": "NAS drive"})
     assert "12TB" in out and out.startswith("[1] ")

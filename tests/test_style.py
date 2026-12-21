@@ -29,7 +29,7 @@ def hist(*replies, user="hey"):
 
 
 def test_tracker_catches_overused_nickname_opener_and_topic():
-    t = StyleTracker("Angelo")
+    t = StyleTracker("Sam")
     note = t.note(hist("Oh, sure thing boss. Don't skip your EMT classes.",
                        "Oh, fine boss. Still, EMT class tomorrow.",
                        "Oh, okay. Sounds good."), "what's for dinner")
@@ -39,7 +39,7 @@ def test_tracker_catches_overused_nickname_opener_and_topic():
 
 
 def test_tracker_quiet_when_she_varies():
-    t = StyleTracker("Angelo")
+    t = StyleTracker("Sam")
     assert t.note(hist("Four.", "Done, ten minutes.", "Opening it.")) == ""
     assert t.note(hist("Only one reply so far.")) == ""
     # he brought the topic up himself, so it's fair game
@@ -48,10 +48,10 @@ def test_tracker_quiet_when_she_varies():
 
 def test_greetings_fit_the_time_and_name():
     rng = random.Random(3)
-    late = {pick_greeting("Angelo", 2, rng=rng) for _ in range(30)}
+    late = {pick_greeting("Sam", 2, rng=rng) for _ in range(30)}
     assert any("late" in g.lower() or "asleep" in g.lower() for g in late)
     assert all("{user}" not in g for g in late)
-    assert pick_greeting("Angelo", 9, resumed=True, rng=rng).endswith(("up.", "online.", "were we?"))
+    assert pick_greeting("Sam", 9, resumed=True, rng=rng).endswith(("up.", "online.", "were we?"))
     assert all("{user}" not in pick_greeting("", h, rng=rng) for h in range(24))
 
 
@@ -91,7 +91,7 @@ def test_stuck_catchphrase_is_caught_three_ways():
     from stella.style import dedupe_history, drop_repeats, is_repeat, repeated_lines
     replies = [f"We were talking about your classes. {LEG}", f"January. {LEG}", "Four."]
     assert repeated_lines(replies) == [LEG]
-    note = StyleTracker("Angelo").note(hist(*replies, user="I meant leg day"))
+    note = StyleTracker("Sam").note(hist(*replies, user="I meant leg day"))
     assert "reusing a line" in note and "leg day" not in note                 # 1. she's told, without hearing it again
     cleaned = dedupe_history(hist(*replies))
     assert LEG not in cleaned[3]["content"] and cleaned[3]["content"] == "January."  # 2. memory cleaned
@@ -112,19 +112,19 @@ def test_sweep_scrub_keeps_real_questions():
 
 
 def test_sweep_name_needs_three_of_four():
-    t = StyleTracker("Angelo")
-    assert "his name" not in t.note(hist("Angelo, good plan.", "Sure thing, Angelo.", "Fine."))
-    assert "his name" in t.note(hist("Angelo, good plan.", "Sure, Angelo.", "Fine, Angelo.", "Ok."))
+    t = StyleTracker("Sam")
+    assert "his name" not in t.note(hist("Sam, good plan.", "Sure thing, Sam.", "Fine."))
+    assert "his name" in t.note(hist("Sam, good plan.", "Sure, Sam.", "Fine, Sam.", "Ok."))
 
 
 def test_tool_words_are_not_dragged_in_topics():
-    t = StyleTracker("Angelo")
+    t = StyleTracker("Sam")
     note = t.note(hist("Want me to save that to your vault?", "Done, it's in your vault.", "January."),
                   "when do classes start")
     assert "vault" not in note
 
 
-def test_from_angelos_real_log():
+def test_from_a_real_log():
     """Built from his actual conversation log, where the leg day line got stuck for five replies."""
     from stella.brain import clean_pasted
     from stella.style import dedupe_history, drop_repeats
@@ -135,9 +135,9 @@ def test_from_angelos_real_log():
     assert drop_repeats(b, [a]) == "We were talking about your EMT classes starting in January and what to expect."
     seen = [m["content"] for m in dedupe_history(hist(a, b, f"January. {leg}")) if m["role"] == "assistant"]
     assert sum("skipping leg day" in s for s in seen) == 0     # stuck lines are purged entirely
-    note = StyleTracker("Angelo").note(hist(a, b, f"January. {leg}"), "what's up")
+    note = StyleTracker("Sam").note(hist(a, b, f"January. {leg}"), "what's up")
     assert "reusing a line" in note and '"don"' not in note and '"anything"' not in note
-    assert clean_pasted("\\- Who I am: \\*Angelo\\*, {user\\_name}") == "- Who I am: *Angelo*, {user_name}"
+    assert clean_pasted("\\- Who I am: \\*Sam\\*, {user\\_name}") == "- Who I am: *Sam*, {user_name}"
 
 
 def test_stuck_line_is_gone_from_memory_entirely():

@@ -19,15 +19,15 @@ from test_handsfree import EnergyVAD, drain, feed, frames  # noqa: E402
 
 def test_config_words_in_order():
     cfg = {"stt": {"hotwords": "Stella", "extra_words": ["Marco", "Event Horizon"]},
-           "assistant": {"user_name": "Angelo"}, "wake": {"names": ["Stella"]},
+           "assistant": {"user_name": "Sam"}, "wake": {"names": ["Stella"]},
            "tools": {"apps": {"my notes": "C:/x.txt"}, "pulsar": {"enabled": True},
-                     "weather": {"location": "Jamison, PA"}}}
+                     "weather": {"location": "Springfield, IL"}}}
     hot = bias.build(bias.config_words(cfg))
-    assert hot == "Stella, Angelo, Marco, Event Horizon, my notes, Pulsar, Jamison"
+    assert hot == "Stella, Sam, Marco, Event Horizon, my notes, Pulsar, Springfield"
 
 
 def test_coordinates_and_off_pulsar_left_out():
-    cfg = {"tools": {"pulsar": {"enabled": False}, "weather": {"location": "40.25, -75.08"}}}
+    cfg = {"tools": {"pulsar": {"enabled": False}, "weather": {"location": "39.78, -89.65"}}}
     assert bias.build(bias.config_words(cfg)) == "Stella"
 
 

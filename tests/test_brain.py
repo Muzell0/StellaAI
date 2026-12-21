@@ -51,7 +51,7 @@ def server():
 def make_brain(url):
     return Brain(
         {"base_url": url + "/v1", "provider": "ollama", "model": "qwen3:8b", "keep_alive": "30m"},
-        {"name": "Stella", "user_name": "Angelo"},
+        {"name": "Stella", "user_name": "Sam"},
     )
 
 
@@ -117,15 +117,15 @@ def test_about_me_loaded_and_braces_safe(server, tmp_path):
     about = tmp_path / "about.md"
     about.write_text("- Studies mechanical engineering")
     brain = Brain({"base_url": server + "/v1", "provider": "ollama"},
-                  {"name": "Stella", "user_name": "Angelo",
+                  {"name": "Stella", "user_name": "Sam",
                    "system_prompt_file": str(prompt), "about_file": str(about)})
     sp = brain._system_prompt()
-    assert sp.startswith("You are Stella. Talk to Angelo. A brace like {this} must not crash.")
-    assert "What you know about Angelo" in sp
+    assert sp.startswith("You are Stella. Talk to Sam. A brace like {this} must not crash.")
+    assert "What you know about Sam" in sp
     assert "- Studies mechanical engineering" in sp
 
 
 def test_missing_about_file_is_fine(server, tmp_path):
     brain = Brain({"base_url": server + "/v1", "provider": "ollama"},
-                  {"name": "Stella", "user_name": "Angelo", "about_file": str(tmp_path / "nope.md")})
+                  {"name": "Stella", "user_name": "Sam", "about_file": str(tmp_path / "nope.md")})
     assert "What you know about" not in brain._system_prompt()

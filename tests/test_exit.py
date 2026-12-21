@@ -32,8 +32,8 @@ def test_sign_offs():
     import random
     from stella import core
     rng = random.Random(1)
-    late = {core.pick_sign_off("Angelo", 23, rng) for _ in range(40)}
-    assert all("Angelo" in s for s in late)                     # late night: tells you to sleep
-    day = {core.pick_sign_off("Angelo", 15, rng) for _ in range(40)}
+    late = {core.pick_sign_off("Sam", 23, rng) for _ in range(40)}
+    assert all("Sam" in s for s in late)                     # late night: tells you to sleep
+    day = {core.pick_sign_off("Sam", 15, rng) for _ in range(40)}
     assert day <= set(core.SIGN_OFFS) and len(day) > 1           # daytime: varies
     assert core.pick_sign_off("", 2, rng) in core.SIGN_OFFS      # no name: no "{user}" left over
