@@ -8,6 +8,8 @@
     elevenlabs  cloud. The best-sounding voices, but needs an API key, internet, and usually a plan.
     openai      any voice server with the common OpenAI-style /v1/audio/speech API
                 (Kokoro-FastAPI, Orpheus servers, OpenAI itself, ...).
+    voicestudio Voice Studio, the local voice app (port 3900): voices you cloned or designed in it.
+                Open the app first; Stella just asks it for speech.
     pyttsx3     the built-in Windows voice. Robotic, zero setup.
     none        text only.
 
@@ -15,7 +17,7 @@ Every voice turns one sentence into float32 audio at its sample_rate. If the eng
 can't start, Stella says why and falls back to Kokoro instead of going silent.
 
 Her own voice: tts.custom_voice points each engine at a voice made for her (a reference clip for
-Chatterbox to clone, a blended Kokoro voice file, or an ElevenLabs voice id). See apply_custom_voice
+Chatterbox to clone, a blended Kokoro voice file, an ElevenLabs voice id, or a Voice Studio voice name). See apply_custom_voice
 and docs/VOICES.md ("Her own voice"). Make one with scripts/make_voice.py.
 """
 
@@ -31,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINES = ("kokoro", "chatterbox", "elevenlabs", "openai", "pyttsx3", "none")
+ENGINES = ("kokoro", "chatterbox", "elevenlabs", "openai", "voicestudio", "pyttsx3", "none")
 
 
 def resample(audio: np.ndarray, src: int, dst: int) -> np.ndarray:
@@ -173,6 +175,44 @@ class OpenAIVoice(_HTTPVoice):
         return decode_wav(r.content)
 
 
+class VoiceStudioVoice(OpenAIVoice):
+    """Voice Studio (the local voice app, port 3900): her voice cloned or designed in it.
+
+    It speaks the OpenAI-style API, so this is the openai engine with Voice Studio's address and
+    names filled in. voice is the name of a voice saved in Voice Studio ("default" = its own), and
+    model "tts-1" means whichever engine is picked in the app (or name one, like omnivoice)."""
+
+    name = "voicestudio"
+    DEFAULTS = {"base_url": "http://127.0.0.1:3900/v1", "model": "tts-1", "voice": "default",
+                "api_key_env": "OMNIVOICE_API_KEY", "timeout": 180}
+
+    def __init__(self, cfg: dict) -> None:
+        import httpx
+
+        cfg = {**self.DEFAULTS, **{k: v for k, v in (cfg or {}).items() if v not in ("", None)}}
+        try:
+            super().__init__(cfg)
+        except httpx.ConnectError:
+            raise RuntimeError(f"Voice Studio isn't running (nothing answered at {cfg['base_url']}); "
+                               "open the Voice Studio app first") from None
+        except httpx.TimeoutException:
+            raise RuntimeError("Voice Studio took too long to answer (its model may still be loading; "
+                               "try again in a minute)") from None
+        except httpx.HTTPStatusError as e:
+            raise RuntimeError(f"Voice Studio said no: {_error_text(e.response)}") from None
+
+
+def _error_text(r) -> str:
+    """The readable part of an OpenAI-style error answer."""
+    try:
+        err = r.json().get("error") or {}
+        if isinstance(err, dict) and err.get("message"):
+            return str(err["message"])[:200]
+    except Exception:
+        pass
+    return f"HTTP {r.status_code}"
+
+
 class ElevenLabsVoice(_HTTPVoice):
     """ElevenLabs (cloud). Key goes in .env as ELEVENLABS_API_KEY, never in config files."""
 
@@ -305,6 +345,7 @@ def apply_custom_voice(tts_cfg: dict, say=print) -> dict:
           clip: voices/stella.wav         -> chatterbox.voice_clip (the clip it clones)
           kokoro_voice: voices/stella.pt  -> kokoro.voice (a blended voice file)
           elevenlabs_voice_id: abc123     -> elevenlabs.voice_id
+          voicestudio_voice: Stella       -> voicestudio.voice (a voice saved in Voice Studio)
 
     Whatever is set here wins over the engine's own setting, so switching engines keeps her voice
     wherever that engine can do it. A file that isn't there is skipped with a warning, and that
@@ -351,6 +392,9 @@ def apply_custom_voice(tts_cfg: dict, say=print) -> dict:
     eleven = str(custom.get("elevenlabs_voice_id") or "").strip()
     if eleven:
         section("elevenlabs")["voice_id"] = eleven
+    studio = str(custom.get("voicestudio_voice") or "").strip()
+    if studio:
+        section("voicestudio")["voice"] = studio
     return out
 
 
@@ -372,6 +416,8 @@ def _build(engine: str, tts_cfg: dict):
         return Pyttsx3Voice(section)
     if engine == "openai":
         return OpenAIVoice(section)
+    if engine == "voicestudio":
+        return VoiceStudioVoice(section)
     if engine == "elevenlabs":
         return ElevenLabsVoice(section)
     if engine == "chatterbox":
