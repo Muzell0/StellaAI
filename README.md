@@ -424,3 +424,7 @@ StellaAI/
 - **Never commit models.** They go in `models/` (gitignored) or wherever Ollama keeps them. The one exception is the tiny wake word model, `models/hey_*.onnx`.
 - **Never commit secrets.** API keys go in `.env` (gitignored). Copy `.env.example` to start.
 - **Never commit personal data.** Memory files, logs, and recordings go in `data/`, `logs/`, `recordings/` (all gitignored). Personal settings and note folders go in `config.local.yaml` (gitignored).
+
+## License
+
+[MIT](LICENSE). The models and voices Stella downloads (Qwen3, Whisper, Kokoro, Chatterbox, Silero VAD, openWakeWord) come under their own licenses.
