@@ -18,15 +18,15 @@ from stella.tools import weather  # noqa: E402
 DAILY_DATES = ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"]
 
 PLACES = {
-    "testville": {"name": "Testville", "latitude": 40.25, "longitude": -75.08,
-                  "admin1": "Pennsylvania", "country": "United States", "country_code": "US"},
+    "testville": {"name": "Testville", "latitude": 39.78, "longitude": -89.65,
+                  "admin1": "Illinois", "country": "United States", "country_code": "US"},
     "philadelphia": {"name": "Philadelphia", "latitude": 39.95, "longitude": -75.16,
                      "admin1": "Pennsylvania", "country": "United States", "country_code": "US"},
 }
-JAMISONS = [
-    {"name": "Jamison", "latitude": 41.0, "longitude": -96.0, "admin1": "Nebraska",
+SPRINGFIELDS = [
+    {"name": "Springfield", "latitude": 41.0, "longitude": -96.0, "admin1": "Nebraska",
      "country": "United States", "country_code": "US"},
-    {"name": "Jamison", "latitude": 40.25, "longitude": -75.08, "admin1": "Pennsylvania",
+    {"name": "Springfield", "latitude": 39.78, "longitude": -89.65, "admin1": "Illinois",
      "country": "United States", "country_code": "US"},
 ]
 
@@ -61,7 +61,7 @@ class FakeOpenMeteo(BaseHTTPRequestHandler):
             return self._send(500, {"error": True, "reason": "broken on purpose"})
         if parts.path == "/v1/search":
             name = params.get("name", "").lower()
-            results = JAMISONS if name == "jamison" else ([PLACES[name]] if name in PLACES else [])
+            results = SPRINGFIELDS if name == "springfield" else ([PLACES[name]] if name in PLACES else [])
             body = {"results": results[: int(params.get("count", 1))]} if results else {"generationtime_ms": 0.1}
             return self._send(200, body)
         if parts.path == "/v1/forecast":
@@ -145,22 +145,22 @@ def test_celsius(server):
 
 def test_place_from_config(server):
     out = box(server, location="Testville").run("get_weather", {})
-    assert out.startswith("Weather for Testville, Pennsylvania, United States:")
+    assert out.startswith("Weather for Testville, Illinois, United States:")
     assert server.requests[0][0] == "/v1/search"
     assert server.requests[0][1]["name"] == "Testville"
 
 
 def test_config_coordinates_skip_geocoding(server):
-    out = box(server, location="40.25, -75.08").run("get_weather", {"day": "tomorrow"})
+    out = box(server, location="39.78, -89.65").run("get_weather", {"day": "tomorrow"})
     assert "Tomorrow (Thursday)" in out
     assert [path for path, _ in server.requests] == ["/v1/forecast"]
-    assert forecast_params(server)["latitude"] == "40.25"
+    assert forecast_params(server)["latitude"] == "39.78"
 
 
 def test_state_picks_the_right_town(server):
-    out = box(server).run("get_weather", {"place": "Jamison, PA"})
-    assert out.startswith("Weather for Jamison, Pennsylvania, United States:")
-    assert forecast_params(server)["latitude"] == "40.25"
+    out = box(server).run("get_weather", {"place": "Springfield, IL"})
+    assert out.startswith("Weather for Springfield, Illinois, United States:")
+    assert forecast_params(server)["latitude"] == "39.78"
 
 
 def test_geocoding_is_cached(server):

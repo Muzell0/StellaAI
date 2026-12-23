@@ -12,7 +12,7 @@ from stella.tools import ToolBox  # noqa: E402
 
 
 def _log(tmp_path):
-    return ConversationLog(tmp_path / "conv", user="Angelo")
+    return ConversationLog(tmp_path / "conv", user="Sam")
 
 
 def test_session_is_the_latest_sitting(tmp_path):

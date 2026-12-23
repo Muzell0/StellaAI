@@ -257,4 +257,4 @@ def test_filler_is_never_a_topic():
     h = []
     for r in ("So, basically, you're a messenger of cool facts.", "Rome is old. So, basically, it's ancient."):
         h += [{"role": "user", "content": "tell me something"}, {"role": "assistant", "content": r}]
-    assert "basically" not in StyleTracker("Angelo").note(h, "Yes, I visited Rome and Naples.")
+    assert "basically" not in StyleTracker("Sam").note(h, "Yes, I visited Rome and Naples.")

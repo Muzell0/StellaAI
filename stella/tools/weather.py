@@ -19,7 +19,7 @@ from typing import Optional
 from . import tool
 
 DEFAULTS = {
-    "location": "",              # home city ("Philadelphia" or "Jamison, PA") or "lat, lon". Empty = ask him
+    "location": "",              # home city ("Chicago" or "Springfield, IL") or "lat, lon". Empty = ask him
     "units": "fahrenheit",       # fahrenheit (wind in mph) or celsius (wind in km/h)
     "days": 7,                   # how many days of forecast to fetch (1 to 16)
     "timeout_seconds": 8,        # longest she waits for the weather service
@@ -169,7 +169,7 @@ def geocode(place: str, cfg: dict) -> tuple[str, float, float]:
     with _geo_lock:
         if key in _geo_cache:
             return _geo_cache[key]
-    # Open-Meteo searches by place name only, so "Jamison, PA" is looked up as "Jamison"
+    # Open-Meteo searches by place name only, so "Springfield, IL" is looked up as "Springfield"
     # and the ", PA" part picks the right one out of the matches.
     name, _, qualifier = place.partition(",")
     name = name.strip()
@@ -341,7 +341,7 @@ def report(name: str, data: dict, day: str, celsius: bool) -> str:
     "week'. Leave place empty for his home location; only fill it when he names a city.",
     {
         "place": {"type": "string",
-                  "description": "A city he named, like 'Philadelphia' or 'Jamison, PA'. Leave empty for his home."},
+                  "description": "A city he named, like 'Chicago' or 'Springfield, IL'. Leave empty for his home."},
         "day": {"type": "string",
                 "description": "today (default, includes right now), tomorrow, a weekday like friday, "
                                "weekend, or week for the next 7 days"},

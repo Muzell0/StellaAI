@@ -107,7 +107,7 @@ def test_config_local_overrides(tmp_path):
 def test_friendly_error_for_a_broken_config(tmp_path):
     from stella.config import ConfigError
     (tmp_path / "config.yaml").write_text("llm:\n  model: x\n", encoding="utf-8")
-    (tmp_path / "config.local.yaml").write_text("tts:\n  engine: chatterbox\n pronounce:\n    Angelo: x\n", encoding="utf-8")
+    (tmp_path / "config.local.yaml").write_text("tts:\n  engine: chatterbox\n pronounce:\n    Sam: x\n", encoding="utf-8")
     with pytest.raises(ConfigError) as e:
         load_config(tmp_path / "config.yaml")
     msg = str(e.value)

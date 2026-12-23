@@ -105,7 +105,7 @@ def report(say=print, names: list[str] | None = None, mem: tuple[int, int] | Non
 # its 8k conversation, Whisper and Kokoro (Chatterbox needs ~3 GB more: pick a model by hand then).
 BRAIN_TIERS = [            # (at least this many MB of graphics memory, model)
     (15500, "qwen3:14b"),  # 16 GB cards and up: smarter, still all on the GPU
-    (9500, "qwen3:8b"),    # 10-12 GB cards (Angelo's RTX 4080 Laptop): the tested default
+    (9500, "qwen3:8b"),    # 10-12 GB cards (like an RTX 4080 Laptop): the tested default
     (5500, "qwen3:4b"),    # 6-8 GB cards
     (0, "qwen3:4b"),       # smaller cards: still the 4B; part of it runs on the CPU
 ]

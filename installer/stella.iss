@@ -37,7 +37,7 @@ SolidCompression=yes
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This sets up Stella, your local voice assistant.%n%nIt downloads Stella from your private GitHub repo, so this PC needs to be signed in to GitHub (a sign-in window may pop up). It also sets up a Python just for Stella and her packages, and can install Ollama and download her brain.%n%nThat's a big download (about 10 GB with the brain) and can take 20 minutes or more.%n%nWhen it's done you can delete this setup file.
+WelcomeLabel2=This sets up Stella, your local voice assistant.%n%nIt downloads Stella from GitHub, sets up a Python just for Stella and her packages, and can install Ollama and download her brain.%n%nThat's a big download (about 10 GB with the brain) and can take 20 minutes or more.%n%nWhen it's done you can delete this setup file.
 
 [Tasks]
 Name: "brain"; Description: "Install Ollama and download Stella's brain (Qwen3 sized to your graphics card, 3 to 9 GB)"; GroupDescription: "Her brain:"

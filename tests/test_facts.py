@@ -48,16 +48,16 @@ def load_brain_module():
 def test_clean_fact():
     assert clean_fact("remember that I lift on mondays") == "I lift on mondays."
     assert clean_fact("  - he lifts on Mondays  ") == "He lifts on Mondays."
-    assert clean_fact("His dog is Luna!") == "His dog is Luna!"
+    assert clean_fact("His dog is Biscuit!") == "His dog is Biscuit!"
 
 
 def test_remember_list_and_forget(store):
     assert store.add("He lifts on Mondays.") == "added"
-    assert store.add("His dog at his grandparents' house is Luna") == "added"
+    assert store.add("His dog at his parents' house is Biscuit") == "added"
     assert store.add("he lifts on mondays") == "already"                 # no duplicates
-    assert store.all() == ["He lifts on Mondays.", "His dog at his grandparents' house is Luna."]
+    assert store.all() == ["He lifts on Mondays.", "His dog at his parents' house is Biscuit."]
     assert store.forget("the thing about mondays") == ["He lifts on Mondays."]
-    assert store.all() == ["His dog at his grandparents' house is Luna."]
+    assert store.all() == ["His dog at his parents' house is Biscuit."]
 
 
 def test_file_is_a_readable_list_he_can_edit(store):
@@ -72,9 +72,9 @@ def test_file_is_a_readable_list_he_can_edit(store):
 
 def test_replacing_an_old_fact(store):
     store.add("He lifts on Mondays.")
-    store.add("His dog is Luna.")
+    store.add("His dog is Biscuit.")
     assert store.add("He lifts on Tuesdays now.", replaces="lifts on Mondays") == "He lifts on Mondays."
-    assert store.all() == ["His dog is Luna.", "He lifts on Tuesdays now."]
+    assert store.all() == ["His dog is Biscuit.", "He lifts on Tuesdays now."]
 
 
 def test_cap_and_length_limits(store):
@@ -102,15 +102,15 @@ def test_forget_needs_one_clear_match(store):
 
 def test_forget_all_keeps_a_backup(store):
     store.add("He lifts on Mondays.")
-    store.add("His dog is Luna.")
+    store.add("His dog is Biscuit.")
     assert len(store.forget("all")) == 2
     assert store.all() == []
-    assert "- His dog is Luna." in store.path.with_name("facts.bak.md").read_text(encoding="utf-8")
+    assert "- His dog is Biscuit." in store.path.with_name("facts.bak.md").read_text(encoding="utf-8")
 
 
 def test_missing_file_is_just_empty(tmp_path):
     s = FactStore(tmp_path / "nope" / "facts.md")
-    assert s.all() == [] and s.prompt_block("Angelo") == ""
+    assert s.all() == [] and s.prompt_block("Sam") == ""
     assert not (tmp_path / "nope").exists()                   # reading never creates anything
 
 
@@ -129,11 +129,11 @@ def test_tools_end_to_end(store):
     assert box.run("remember_fact", {"fact": "he lifts on mondays"}).startswith("You already remember")
     out = box.run("remember_fact", {"fact": "He lifts on Tuesdays now.", "replaces": "Mondays"})
     assert out.startswith("Updated") and "He lifts on Mondays." in out
-    box.run("remember_fact", {"fact": "His dog is Luna."})
+    box.run("remember_fact", {"fact": "His dog is Biscuit."})
     listed = box.run("list_facts", {})
-    assert "2 things" in listed and "Tuesdays" in listed and "Luna" in listed
+    assert "2 things" in listed and "Tuesdays" in listed and "Biscuit" in listed
     assert box.run("forget_fact", {"which": "pizza"}).startswith("error")
-    assert box.run("forget_fact", {"which": "the dog"}).startswith("Forgot: His dog is Luna.")
+    assert box.run("forget_fact", {"which": "the dog"}).startswith("Forgot: His dog is Biscuit.")
     assert store.all() == ["He lifts on Tuesdays now."]
     assert box.run("remember_fact", {"fact": "x" * 400}).startswith("error")
 
@@ -149,12 +149,12 @@ def test_full_memory_tells_her_to_ask(store):
 # ---------- her prompt ----------
 
 def test_prompt_block_is_compact_and_capped(store):
-    assert store.prompt_block("Angelo") == ""
+    assert store.prompt_block("Sam") == ""
     store.add("He lifts on Mondays.")
-    store.add("His dog is Luna.")
-    block = store.prompt_block("Angelo")
-    assert block.splitlines() == [block.splitlines()[0], "- He lifts on Mondays.", "- His dog is Luna."]
-    assert block.startswith("Things Angelo asked you to remember")
+    store.add("His dog is Biscuit.")
+    block = store.prompt_block("Sam")
+    assert block.splitlines() == [block.splitlines()[0], "- He lifts on Mondays.", "- His dog is Biscuit."]
+    assert block.startswith("Things Sam asked you to remember")
     # A hand-edited file with way too many lines only puts the first max_facts into the prompt.
     store.path.write_text("".join(f"- Fact {i}.\n" for i in range(50)), encoding="utf-8")
     assert len(store.prompt_block().splitlines()) == 1 + 5
@@ -163,7 +163,7 @@ def test_prompt_block_is_compact_and_capped(store):
 def test_facts_reach_her_system_prompt(store):
     brain_mod = load_brain_module()
     brain = brain_mod.Brain({"base_url": "http://127.0.0.1:9/v1", "provider": "ollama"},
-                            {"name": "Stella", "user_name": "Angelo", "about_file": "nope.md"})
+                            {"name": "Stella", "user_name": "Sam", "about_file": "nope.md"})
     without = brain._system_prompt()
     assert "asked you to remember" not in without
 
@@ -171,7 +171,7 @@ def test_facts_reach_her_system_prompt(store):
     assert brain._system_prompt() == without                  # no facts yet: prompt unchanged
     store.add("He lifts on Mondays.")
     prompt = brain._system_prompt()
-    assert "Things Angelo asked you to remember" in prompt and "- He lifts on Mondays." in prompt
+    assert "Things Sam asked you to remember" in prompt and "- He lifts on Mondays." in prompt
     # Facts go at the very end (before the /no_think switch), so everything above stays cached.
     assert prompt.startswith(without.removesuffix("\n/no_think"))
     assert prompt.endswith("- He lifts on Mondays.\n/no_think")

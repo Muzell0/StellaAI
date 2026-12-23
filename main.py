@@ -109,7 +109,7 @@ def main() -> int:
     log = None
     if mcfg.get("conversations", True):
         log = ConversationLog(DATA / "conversations",
-                              user=cfg["assistant"].get("user_name", "You"), name=cfg["assistant"].get("name", "Stella"))
+                              user=cfg["assistant"].get("user_name") or "You", name=cfg["assistant"].get("name", "Stella"))
     writer = None
     if knowledge.sources and str(mcfg.get("vault_saves", "ask")) != "off":
         try:
@@ -268,6 +268,8 @@ def main() -> int:
             import webbrowser
             threading.Timer(0.3, lambda: webbrowser.open(web.url)).start()
     user = str(cfg["assistant"].get("user_name", "") or "")
+    if not user:
+        print("  Tip: tell her your name. In config.local.yaml put:  assistant:  then  user_name: YourName")
     hello_line = pick_greeting(user, time.localtime().tm_hour, resumed=bool(brain.history))
     print(f"{CYAN}{name}:{RESET} {hello_line}")
     if bus is not None:

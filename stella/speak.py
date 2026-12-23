@@ -20,7 +20,7 @@ from .voices import make_voice
 def apply_pronunciations(text: str, pronounce: dict | None, kokoro: bool = True) -> str:
     """Fix how she says specific words (tts.pronounce in config).
 
-    A value in slashes is exact phonemes for Kokoro, like "Angelo": "/ˈanʤəlˌQ/" (sent as
+    A value in slashes is exact phonemes for Kokoro, like "Siobhan": "/ʃɪvˈɔːn/" (sent as
     Kokoro's [word](/phonemes/) override). Anything else is a sound-it-out respelling, like
     "Zettlab": "Zet lab", which works with every voice.
     """

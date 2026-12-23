@@ -166,7 +166,7 @@ def test_brain_runs_tool_and_speaks_result():
         ROUNDS.clear()
         box = ToolBox({"groups": ["timers"]}, announce=lambda t: None)
         brain = Brain({"base_url": f"http://127.0.0.1:{srv.server_port}/v1", "provider": "ollama"},
-                      {"name": "Stella", "user_name": "Angelo"}, tools=box)
+                      {"name": "Stella", "user_name": "Sam"}, tools=box)
         said = "".join(brain.stream_reply("set a pizza timer for ten minutes"))
         assert said == "Done. Ten minutes, starting now."
         assert len(ROUNDS) == 2
@@ -204,6 +204,6 @@ def test_get_time_tool():
 def test_no_time_tag_when_clock_tool_exists():
     box = ToolBox({"groups": ["timers"]})
     brain = Brain({"base_url": "http://127.0.0.1:9/v1", "provider": "ollama"},
-                  {"name": "Stella", "user_name": "Angelo"}, tools=box)
+                  {"name": "Stella", "user_name": "Sam"}, tools=box)
     msgs = brain._messages("how's my PC doing")
     assert msgs[-1] == {"role": "user", "content": "how's my PC doing"}
