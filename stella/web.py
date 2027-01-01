@@ -9,6 +9,17 @@ How it works, no extra packages:
 - POST /api/send   type a message (goes into the same queue as your voice)
 - POST /api/listen like saying "Hey Stella": chime and listen
 - GET  /api/timers running timers and upcoming alarms, for the countdowns
+- POST /api/stop   the Stop button: she stops mid-reply (the same interrupt as talking over her)
+- POST /api/regenerate   ask his last message again, replacing her last reply
+
+Her chats (stella/chats.py), when memory.chats is on:
+- GET  /api/chats              every chat, newest first, and which one is open
+- GET  /api/chats/search?q=    chats that mention something, each with a snippet
+- POST /api/chats/new | open | delete   {id}: queued for the main loop, so never mid-reply
+- POST /api/chats/rename       {id, title}
+- GET  /markdown.js            the page's safe markdown renderer (a static file)
+Every route, old and new, goes through the same access check (_gate) and POSTs through the same
+X-Stella header and Origin check.
 
 Safety: it only listens on 127.0.0.1, and POSTs need a custom header plus a matching Origin,
 so a random website you visit can't send commands to Stella through your browser. Requests for
@@ -50,6 +61,7 @@ from urllib.parse import parse_qs, urlsplit
 from stella.remote import MIN_TOKEN
 
 PAGE = Path(__file__).parent / "web" / "index.html"
+STATIC = {"/markdown.js": (Path(__file__).parent / "web" / "markdown.js", "text/javascript; charset=utf-8")}
 KEEP_EVENTS = {"user", "reply", "announce", "error"}  # replayed to a freshly opened page
 
 # ---- phone access over Tailscale
@@ -60,6 +72,17 @@ PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP"
 COOKIE = "stella_phone"
 COOKIE_DAYS = 365                      # make a new key to sign every phone out
 MAX_FAILS, LOCKOUT_SECONDS = 5, 60.0   # wrong keys from one address, then a minute's wait
+
+
+class WebText(str):
+    """A message typed on her page. It's a plain string (so everything that reads the queue still works),
+    plus how it was sent: "typed" on this PC, "phone" over Tailscale."""
+    via = "typed"
+
+    def __new__(cls, text: str, via: str = "typed"):
+        obj = super().__new__(cls, text)
+        obj.via = via
+        return obj
 
 
 class PhoneError(Exception):
@@ -168,6 +191,7 @@ class Bus:
         self.mode: dict = {}        # hands-free or text, and the wake hint ("Say "Hey Stella"")
         self.partial = ""           # the reply being written right now, for a page opened mid-sentence
         self.muted = False          # the mic is muted (from the tray icon): she isn't listening for her name
+        self.turn: dict | None = None   # his message while she's still answering it (not in the chat file yet)
         self._watchers: list = []   # functions called with every event (the tray icon's tooltip)
 
     def emit(self, kind: str, **data) -> None:
@@ -181,6 +205,10 @@ class Bus:
                 self.partial += data.get("text", "")
             elif kind in ("user", "reply", "error"):
                 self.partial = ""
+            if kind == "user":
+                self.turn = dict(data)
+            elif kind in ("reply", "error", "chat"):
+                self.turn = None
             elif kind == "mute":
                 self.muted = bool(data.get("on"))
             if kind in KEEP_EVENTS:
@@ -229,10 +257,13 @@ class NullBus:
 
 class WebServer:
     def __init__(self, cfg: dict, bus: Bus, inbox: queue.Queue, hello: Callable[[], dict],
-                 timers: Callable[[], list], log: Callable[[str], None] = print) -> None:
+                 timers: Callable[[], list], log: Callable[[str], None] = print,
+                 chats=None, on_stop: Callable[[], None] | None = None) -> None:
         self.host = str(cfg.get("host", "127.0.0.1"))
         self.port = int(cfg.get("port", 8765))
         self.bus, self.inbox, self.hello, self.timers, self.log = bus, inbox, hello, timers, log
+        self.chats = chats          # stella.chats.ChatSession (None: chats are off)
+        self.on_stop = on_stop      # the Stop button: stops her mid-reply right away (from this thread)
         self.phone_error = ""
         try:
             self._phone = phone_settings(cfg)
@@ -422,7 +453,27 @@ class WebServer:
                     return self._json(200, server.timers())
                 if path == "/events":
                     return self._stream()
+                if path in STATIC:
+                    file, ctype = STATIC[path]
+                    try:
+                        return self._send(200, file.read_bytes(), ctype)
+                    except OSError:
+                        return self._send(404, b"not found", "text/plain")
+                if path.startswith("/api/chats"):
+                    return self._chats_get(path)
                 return self._send(404, b"not found", "text/plain")
+
+            def _chats_get(self, path: str):
+                chats = server.chats
+                if chats is None:
+                    return self._json(404, {"error": "chats are off (memory.chats in config.yaml)"})
+                if path == "/api/chats":
+                    return self._json(200, {"active": chats.active, "chats": chats.store.list()})
+                if path == "/api/chats/search":
+                    query = urlsplit(self.path).query
+                    q = (parse_qs(query).get("q") or [""])[0][:200] if query else ""
+                    return self._json(200, {"query": q, "results": chats.store.search(q, limit=30)})
+                return self._json(404, {"error": "not found"})
 
             def do_POST(self):
                 if not self._gate():
@@ -443,14 +494,49 @@ class WebServer:
                 if path == "/api/send":
                     text = str(data.get("text", "")).strip()[:2000]
                     if text:
-                        server.inbox.put(("web", text))
+                        server.inbox.put(("web", WebText(text, "phone" if self.who == "phone" else "typed")))
                     return self._json(200, {"ok": bool(text)})
+                if path == "/api/stop":
+                    if server.on_stop is not None:
+                        try:
+                            server.on_stop()
+                        except Exception as e:  # noqa: BLE001  a failed stop must not kill the server thread
+                            server.log(f"[web] stop failed: {e}")
+                    server.inbox.put(("stop", None))
+                    return self._json(200, {"ok": True})
+                if path == "/api/regenerate":
+                    if server.chats is None:
+                        return self._json(404, {"error": "chats are off"})
+                    server.inbox.put(("regen", None))
+                    return self._json(200, {"ok": True})
+                if path.startswith("/api/chats/"):
+                    return self._chats_post(path, data)
                 if path == "/api/listen":
                     if self.who != "local":     # her mic is on the PC; the phone types instead
                         return self._json(403, {"error": "the mic button only works on her PC"})
                     server.inbox.put(("listen", None))
                     return self._json(200, {"ok": True})
                 return self._json(404, {"error": "not found"})
+
+            def _chats_post(self, path: str, data: dict):
+                from stella.chats import valid_id
+                chats = server.chats
+                if chats is None:
+                    return self._json(404, {"error": "chats are off (memory.chats in config.yaml)"})
+                action = path.rsplit("/", 1)[-1]
+                chat_id = data.get("id")
+                if action == "new":
+                    server.inbox.put(("chat", {"action": "new"}))
+                    return self._json(200, {"ok": True})
+                if action not in ("open", "delete", "rename"):
+                    return self._json(404, {"error": "not found"})
+                if not valid_id(chat_id) or chats.store.get(chat_id) is None:
+                    return self._json(404, {"error": "no such chat"})
+                if action == "rename":
+                    ok = chats.rename(chat_id, str(data.get("title", ""))[:200])
+                    return self._json(200 if ok else 400, {"ok": ok})
+                server.inbox.put(("chat", {"action": action, "id": chat_id}))   # the main loop does it
+                return self._json(200, {"ok": True, "queued": True})
 
             def _stream(self):
                 q = server.bus.subscribe()
@@ -464,6 +550,9 @@ class WebServer:
                              "history": list(server.bus.history), "partial": server.bus.partial,
                              "hint": server.bus.mode.get("hint", ""), "muted": server.bus.muted,
                              **server.hello(), "remote": self.who != "local"}
+                    if server.chats is not None:
+                        hello["chat"] = server.chats.current()
+                        hello["turn"] = getattr(server.bus, "turn", None)
                     self.wfile.write(f"retry: 1500\ndata: {json.dumps(hello)}\n\n".encode())
                     self.wfile.flush()
                     while True:

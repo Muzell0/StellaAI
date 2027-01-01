@@ -130,6 +130,9 @@ class Stella:
         self._turn_user = ""
         self.cut_info: dict | None = None    # set when he cut her off, until the main loop deals with it
         self.farewell = None                 # stella.goodbye.Farewell: the "save tonight's chat?" offer (set by main)
+        self.chats = None                    # stella.chats.ChatSession: the chat open on her page (set by main)
+        self._turn_via = "voice"
+        self._shown: list[str] = []          # her reply so far, as the page shows it (for the page's Stop button)
         self.muted = False            # the tray icon's Mute mic: she isn't listening for her name
         self.exit_reason = "quit"     # "restart" when the tray icon's Restart ended the session
         # Little sounds. The voice modes (hands-free, push-to-talk) switch ui_sounds on; --text never does.
@@ -161,29 +164,54 @@ class Stella:
     # ------------------------------------------------------------------ barge-in
 
     def interrupt(self, how: str = "voice") -> None:
-        """He talked over her (called from the mic thread). She stops mid-word."""
+        """He talked over her (called from the mic thread). She stops mid-word.
+        how="page" is the Stop button on her page: she stops, keeps what the page already showed, and
+        doesn't start listening (it's a stop, not a cut-in)."""
         if not self._responding or self._cut.is_set():
             return
         self._cut.set()
         self._thinking.cancel()
         heard, unspoken = self.speaker.interrupt() if hasattr(self.speaker, "interrupt") else ("", [])
+        if how == "page":
+            shown = scrub("".join(self._shown).strip())
+            heard = shown + ("..." if shown and not shown.endswith((".", "!", "?", "...")) else "")
         self.cut_info = {"user": self._turn_user, "heard": heard, "unspoken": list(unspoken),
-                         "full": None, "tools": [], "how": how}
+                         "full": None, "tools": [], "how": how, "via": self._turn_via}
         self.bus.emit("barge", how=how)
-        self.state("listening")
+        if how != "page":
+            self.state("listening")
         if how == "wake":
             self.speaker.chime("wake")
 
-    def _log(self, user_text: str, reply: str, tools: list) -> None:
+    def _log(self, user_text: str, reply: str, tools: list, via: str = "voice", cut: bool = False) -> None:
         if self.log is not None and reply:
             try:
                 self.log.add(user_text, reply, tools)
             except OSError as e:
                 print(f"[memory] couldn't write the conversation log: {e}")
+        if self.chats is not None:
+            try:
+                self.chats.record(user_text, reply, tools, via=via, cut=cut)
+            except (OSError, ValueError) as e:
+                print(f"[chats] couldn't save that to the chat: {e}")
 
     def settle_cut(self, info: dict) -> None:
         """He really did cut her off: the log gets what she actually said."""
-        self._log(info["user"], info["heard"], info["tools"])
+        self._log(info["user"], info["heard"], info["tools"], via=info.get("via", "voice"), cut=True)
+
+    # ------------------------------------------------------------------ her page's chats
+
+    def chat_command(self, payload) -> None:
+        """Open, start or delete a chat (from her page, through the queue, so never mid-reply)."""
+        if self.chats is not None:
+            self.chats.command(payload)
+
+    def take_regenerate(self) -> tuple[str, str] | None:
+        """Her page's Regenerate: (what he said last, how), with her last reply dropped from the chat
+        and from her memory, ready to ask again. None when there's nothing to redo."""
+        if self.chats is None:
+            return None
+        return self.chats.take_for_regenerate()
 
     def resume(self, info: dict) -> None:
         """False alarm (it was her own voice or a noise): finish what she was saying, from the start of
@@ -192,6 +220,7 @@ class Stella:
         full = scrub(info.get("full") or "")
         if rest:
             self._turn_user = info["user"]
+            self._turn_via = info.get("via", "voice")
             self._cut.clear()
             self._responding = True
             self.speaker.begin()
@@ -210,12 +239,17 @@ class Stella:
                 h[-1]["content"] = full
             else:
                 self.brain.remember(info["user"], full)
-        self._log(info["user"], full or info["heard"], info["tools"])
+        self._log(info["user"], full or info["heard"], info["tools"], via=info.get("via", "voice"))
 
     def announce(self, text: str) -> None:
         """Stella speaks up on her own (a timer finished, etc)."""
         print(f"\n{CYAN}{self.name}:{RESET} {text}")
         self.bus.emit("announce", text=text)
+        if self.chats is not None:
+            try:
+                self.chats.announce(text)
+            except (OSError, ValueError):
+                pass
         self.state("speaking")
         self.speaker.chime("ding")      # a bell first, so a timer or alarm doesn't just start talking
         self.speaker.say(text)
@@ -301,6 +335,8 @@ class Stella:
         self._cut.clear()
         self.cut_info = None
         self._turn_user = user_text
+        self._turn_via = via
+        self._shown = []
         if hasattr(self.speaker, "begin"):
             self.speaker.begin()
         self._responding = True
@@ -348,6 +384,8 @@ class Stella:
         try:
             for token in stream:
                 if self._cut.is_set():
+                    if (self.cut_info or {}).get("how") == "page":
+                        break                      # the Stop button: no false alarms, stop the brain now
                     # Cut off: stop speaking now, but let the brain finish its thought for a moment
                     # (silently), in case it was a false alarm and she should pick back up.
                     now = time.perf_counter()
@@ -362,6 +400,7 @@ class Stella:
                 timings.setdefault("token", time.perf_counter())
                 print(token, end="", flush=True)
                 reply.append(token)
+                self._shown.append(token)
                 self.bus.emit("token", text=token)
                 for chunk in chunker.feed(token):
                     chunk = clean_chunk(chunk)     # no "I'm here to help", no stuck catchphrases
@@ -385,6 +424,7 @@ class Stella:
             self.bus.emit("error", text="I can't reach my brain. Is Ollama running?")
             self._thinking.cancel()
             self.ui_sound("miss")
+            self._log(user_text, "", [], via=via)     # his message stays in the chat, so he can send it again
             return
 
         stream.close()     # if she was cut off, this also stops the brain mid-reply
@@ -398,6 +438,9 @@ class Stella:
             self._keep_only_heard(user_text, info["heard"], history_len)
             self.bus.emit("reply", text=info["heard"], tools=tools, cut=True)
             self.speaker.wait()          # just the short fade-out
+            if info.get("how") == "page":  # the Stop button is never a false alarm: settle it now
+                self.cut_info = None
+                self.settle_cut(info)
             return
         final = scrub("".join(reply).strip())
         if not getattr(self.brain, "last_tool_calls", None):
@@ -416,8 +459,11 @@ class Stella:
             info = self.cut_info
             info["full"], info["tools"] = final, tools
             self._keep_only_heard(user_text, info["heard"], history_len)
+            if info.get("how") == "page":
+                self.cut_info = None
+                self.settle_cut(info)
             return
-        self._log(user_text, final, tools)
+        self._log(user_text, final, tools, via=via)
 
         for tool_name, tool_args, result in getattr(self.brain, "last_tool_calls", []):
             args = ", ".join(f"{k}={v}" for k, v in (tool_args or {}).items())

@@ -86,13 +86,22 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
                 st.speaker.wait()
             elif kind == "listen":
                 status("(the mic is off in --text mode)")
+            elif kind == "chat":          # her page: open, start or delete a chat (between turns, never mid-reply)
+                st.chat_command(payload)
+            elif kind == "stop":          # her page's Stop button (the reply already stopped; nothing else to do)
+                pass
+            elif kind == "regen":         # her page's Regenerate: ask his last message again
+                again = st.take_regenerate()
+                if again:
+                    print(again[0])
+                    st.respond(again[0], time.perf_counter(), via=again[1])
             elif kind in ("typed", "web") and payload:
                 if kind == "web":
                     print(payload)
                 if is_exit(payload, st.name):
                     st.sign_off(typed_answer(st, events))
                     return
-                st.respond(payload, time.perf_counter(), via="typed")
+                st.respond(payload, time.perf_counter(), via=getattr(payload, "via", "typed"))
             else:
                 continue     # includes "mute" from the tray icon: no mic in --text mode
             st.state("ready")
@@ -420,8 +429,27 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
             if kind in ("typed", "web"):
                 if payload and kind == "web":
                     print(f"You (web): {payload}")
-                if payload and not handle(payload, time.perf_counter(), via="typed"):
+                if payload and not handle(payload, time.perf_counter(), via=getattr(payload, "via", "typed")):
                     return
+                continue
+
+            if kind == "chat":            # her page: open, start or delete a chat (between turns, never mid-reply)
+                st.chat_command(payload)
+                continue
+
+            if kind == "stop":            # her page's Stop button: she already stopped; stop listening too
+                if st.cut_info is not None:
+                    info, st.cut_info = st.cut_info, None
+                    st.settle_cut(info)
+                go_idle()
+                continue
+
+            if kind == "regen":           # her page's Regenerate: ask his last message again
+                again = st.take_regenerate()
+                if again:
+                    print(f"You (again): {again[0]}")
+                    if not handle(again[0], time.perf_counter(), via=again[1]):
+                        return
                 continue
 
             if kind == "remote":   # the keychain remote (stella/remote.py): wake, talk, release, stop

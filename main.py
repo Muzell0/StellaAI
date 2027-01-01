@@ -164,8 +164,23 @@ def main() -> int:
     brain = Brain(cfg["llm"], cfg["assistant"], tools=toolbox)
     brain.extra_prompt = voice_prompt(planned_tags(cfg["tts"]))   # can her voice laugh or sigh?
     brain.facts = facts                                             # what he asked her to remember
-    if log is not None and float(mcfg.get("resume_hours", 6)) > 0:
-        brain.history = log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, float(mcfg.get("resume_hours", 6)))
+    resume_hours = float(mcfg.get("resume_hours", 6) or 0)
+    chats = None
+    if mcfg.get("chats", True):
+        # Her chats (the sidebar on her page): the last one reopens if it was used within resume_hours.
+        from stella.chats import ChatSession, ChatStore
+        chats = ChatSession(ChatStore(DATA / "chats"), brain, name=name)
+        if chats.resume(resume_hours):
+            chat = chats.current()
+            print(f"[boot] memory: picking up where you left off in \"{chat['title']}\" "
+                  f"({len(brain.history) // 2} recent exchanges)")
+        elif log is not None and resume_hours > 0 and not len(chats.store):
+            # First run with chats: what she'd have resumed from the old log becomes her first chat.
+            chats.adopt(log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, resume_hours))
+            if brain.history:
+                print(f"[boot] memory: picking up where you left off ({len(brain.history) // 2} recent exchanges)")
+    elif log is not None and resume_hours > 0:
+        brain.history = log.recent(int(cfg["llm"].get("history_turns", 12)) // 2, resume_hours)
         if brain.history:
             print(f"[boot] memory: picking up where you left off ({len(brain.history) // 2} recent exchanges)")
     print("[boot] warming up brain (loads the model into VRAM)...")
@@ -221,7 +236,7 @@ def main() -> int:
                     "model": cfg["llm"].get("model"), "theme": webcfg.get("theme", "eye"),
                     "voice": speaker.engine_name}
 
-        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns, log=print)
+        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns, log=print, chats=chats)
         try:
             web.start()
             print(f"[boot] web page: {web.url}")
@@ -257,6 +272,11 @@ def main() -> int:
         watcher.start()
 
     st = Stella(cfg, brain, speaker, bus=bus, log=log)
+    if chats is not None:
+        chats.bus = bus
+        st.chats = chats
+    if web is not None:
+        web.on_stop = lambda: st.interrupt("page")     # her page's Stop button: the same cut as talking over her
     st.farewell = Farewell.from_config(cfg, memory, brain)   # "save tonight's chat?" when he says goodbye
     toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
     if web is not None:
