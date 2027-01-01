@@ -64,6 +64,8 @@ function Check-Installed {
     Check "listed in Settings > Apps" (Test-Path $Key)
     & (Join-Path $Dir ".venv\Scripts\python.exe") (Join-Path $Dir "main.py") --help | Out-Null
     Check "her packages load (main.py --help)" ($LASTEXITCODE -eq 0)
+    & (Join-Path $Dir ".venv\Scripts\python.exe") -c "import pystray, PIL" 2>$null
+    Check "the tray icon's packages load (pystray, Pillow)" ($LASTEXITCODE -eq 0)
     & (Join-Path $Dir ".venv\Scripts\python.exe") (Join-Path $Dir "updater.py") | Out-Null
     Check "the updater runs" ($LASTEXITCODE -eq 0)
 }

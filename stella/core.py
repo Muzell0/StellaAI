@@ -77,6 +77,9 @@ def voice_prompt(tags) -> str:
             "are serious.")
 
 
+RESTART_LINE = "Restarting. Back in a sec."
+
+
 def pick_sign_off(user: str, hour: int, rng=random) -> str:
     late = hour >= 23 or hour < 5
     line = rng.choice(LATE_SIGN_OFFS if late and user else SIGN_OFFS)
@@ -127,6 +130,8 @@ class Stella:
         self._turn_user = ""
         self.cut_info: dict | None = None    # set when he cut her off, until the main loop deals with it
         self.farewell = None                 # stella.goodbye.Farewell: the "save tonight's chat?" offer (set by main)
+        self.muted = False            # the tray icon's Mute mic: she isn't listening for her name
+        self.exit_reason = "quit"     # "restart" when the tray icon's Restart ended the session
         # Little sounds. The voice modes (hands-free, push-to-talk) switch ui_sounds on; --text never does.
         wcfg = cfg.get("wake", {}) or {}
         self.ui_sounds = False
@@ -215,6 +220,15 @@ class Stella:
         self.speaker.chime("ding")      # a bell first, so a timer or alarm doesn't just start talking
         self.speaker.say(text)
 
+    def set_muted(self, on: bool) -> None:
+        """Mute or unmute the mic (the main loop calls this; the tray icon asks for it through the queue)."""
+        self.muted = bool(on)
+        if self.mic is not None and hasattr(self.mic, "muted"):
+            self.mic.muted = self.muted
+        self.bus.emit("mute", on=self.muted)
+        status("(mic muted: she won't hear her name until you unmute it. Typing still works.)" if self.muted
+               else "(mic on again)")
+
     def say_line(self, line: str, state: str = "speaking") -> None:
         """Say one fixed line (not from the brain) and wait until she's done saying it."""
         print(f"{CYAN}{self.name}:{RESET} {line}")
@@ -227,9 +241,9 @@ class Stella:
                 self.speaker.say(sentence)
         self.speaker.wait()
 
-    def shutdown_line(self) -> None:
+    def shutdown_line(self, line: str | None = None) -> None:
         user = str(self.cfg["assistant"].get("user_name", "") or "")
-        line = pick_sign_off(user, time.localtime().tm_hour)
+        line = line or pick_sign_off(user, time.localtime().tm_hour)
         self.last_sign_off = line
         self.say_line(line, state="offline")
 

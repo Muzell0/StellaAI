@@ -10,12 +10,14 @@ import launch  # noqa: E402
 import updater  # noqa: E402
 
 
-def _fake_run(monkeypatch, changed=False, deps=True):
+def _fake_run(monkeypatch, changed=False, deps=True, codes=(0,)):
     calls = []
+    codes = list(codes)
     monkeypatch.setattr(updater, "update", lambda log=print: calls.append("update") or changed)
     monkeypatch.setattr(updater, "deps_ok", lambda: deps)
     monkeypatch.setattr(updater, "install_deps", lambda visible=True: calls.append("deps") or True)
-    monkeypatch.setattr(launch.subprocess, "call", lambda cmd, cwd=None: calls.append(cmd[1:]) or 0)
+    monkeypatch.setattr(launch.subprocess, "call",
+                        lambda cmd, cwd=None, env=None: calls.append(cmd[1:]) or (codes.pop(0) if codes else 0))
     return calls
 
 
@@ -43,6 +45,38 @@ def test_changed_requirements_install_first(monkeypatch):
     calls = _fake_run(monkeypatch, deps=False)
     launch.main(["--updated"])
     assert calls == ["deps", [str(launch.ROOT / "main.py")]]
+
+
+def test_restart_code_starts_her_again_without_a_new_browser_tab(monkeypatch):
+    """The tray icon's Restart: main.py exits with RESTART_CODE and launch.py runs it again."""
+    calls = _fake_run(monkeypatch, codes=(launch.RESTART_CODE, launch.RESTART_CODE, 0))
+    assert launch.main(["--no-update"]) == 0
+    main_py = str(launch.ROOT / "main.py")
+    assert calls == [[main_py], [main_py, "--no-browser"], [main_py, "--no-browser"]]
+
+
+def test_restart_checks_for_updates_again(monkeypatch):
+    calls = _fake_run(monkeypatch, codes=(launch.RESTART_CODE, 0))
+    launch.main([])
+    main_py = str(launch.ROOT / "main.py")
+    assert calls == ["update", [main_py], "update", [main_py, "--no-browser"]]
+
+
+def test_main_knows_launch_restarts_it(monkeypatch):
+    seen = {}
+
+    def call(cmd, cwd=None, env=None):
+        seen.update(env or {})
+        return 0
+    monkeypatch.setattr(updater, "deps_ok", lambda: True)
+    monkeypatch.setattr(launch.subprocess, "call", call)
+    launch.main(["--no-update"])
+    assert seen.get("STELLA_LAUNCHER") == "1"     # so main.py leaves restarting to launch.py
+
+
+def test_restart_code_matches_main():
+    text = (launch.ROOT / "main.py").read_text(encoding="utf-8")
+    assert f"RESTART_CODE = {launch.RESTART_CODE}" in text
 
 
 def _git(cwd, *args):

@@ -9,7 +9,7 @@ import threading
 import time
 
 from stella.config import ROOT
-from stella.core import Stella, is_exit, is_own_echo, is_stop, status
+from stella.core import RESTART_LINE, Stella, is_exit, is_own_echo, is_stop, status
 
 REMOTE_LISTEN_SECONDS = 10.0   # after a remote press: how long she waits for you to start talking
 
@@ -48,6 +48,15 @@ def typed_answer(st: Stella, events: queue.Queue):
                 return payload
     return ask
 
+def leave(st: Stella, reason) -> None:
+    """The tray icon's Quit or Restart: the same sign-off as "goodbye". If she was cut off mid-reply
+    to leave, the log keeps what she actually said."""
+    if st.cut_info is not None:
+        info, st.cut_info = st.cut_info, None
+        st.settle_cut(info)
+    st.exit_reason = "restart" if reason == "restart" else "quit"
+    st.shutdown_line(RESTART_LINE if st.exit_reason == "restart" else None)
+
 
 def run_text(st: Stella, events: queue.Queue | None = None) -> None:
     """Type in the terminal or on the web page. Both land in one queue, handled in order."""
@@ -68,6 +77,10 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
             if kind == "eof":
                 print()
                 return
+            if kind == "quit":
+                print()
+                leave(st, payload)
+                return
             if kind == "announce":
                 st.announce(payload)
                 st.speaker.wait()
@@ -81,7 +94,7 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
                     return
                 st.respond(payload, time.perf_counter(), via="typed")
             else:
-                continue
+                continue     # includes "mute" from the tray icon: no mic in --text mode
             st.state("ready")
             print("You: ", end="", flush=True)
     except KeyboardInterrupt:
@@ -362,6 +375,14 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
             listener.pause()                   # she doesn't hear her own next line
             unhold()
 
+    def follow_up_window() -> None:
+        """After she answers, keep listening for a reply without her name (unless the mic is muted)."""
+        if st.muted:
+            go_idle()
+            return
+        listen(follow_up)
+        status(f"(listening for a follow-up for {follow_up:g}s...)")
+
     def handle(text: str, t_heard: float, via: str = "voice") -> bool:
         """Returns False when it's time to shut down."""
         listener.pause()
@@ -374,8 +395,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         st.respond(text, t_heard, via=via)
         if st.cut_info is not None:  # he cut her off: the mic is already recording him
             return True
-        listen(follow_up)   # conversation mode: keep listening for a follow-up
-        status(f"(listening for a follow-up for {follow_up:g}s...)")
+        follow_up_window()  # conversation mode: keep listening for a follow-up
         return True
 
     go_idle()
@@ -388,6 +408,15 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
 
             if kind == "eof":
                 return
+            if kind == "quit":            # the tray icon's Quit or Restart
+                listener.pause()
+                leave(st, payload)
+                return
+            if kind == "mute":            # the tray icon's Mute mic (payload None = flip it)
+                st.set_muted(not st.muted if payload is None else bool(payload))
+                if st.cut_info is None:
+                    go_idle()
+                continue
             if kind in ("typed", "web"):
                 if payload and kind == "web":
                     print(f"You (web): {payload}")
@@ -483,7 +512,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                     listener.speaking()
                 st.resume(info)
                 if st.cut_info is None:
-                    listen(follow_up)
+                    follow_up_window()
                 continue
 
             if kind == "timeout":
@@ -507,7 +536,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                         listener.speaking()
                     st.resume(info)
                     if st.cut_info is None:
-                        listen(follow_up)
+                        follow_up_window()
                     continue
                 st.settle_cut(info)
                 rest = matcher.match(text)
@@ -516,7 +545,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                 if is_stop(text, st.name):
                     print(f"You: {text}")
                     status("(okay, quiet)")
-                    listen(follow_up)
+                    follow_up_window()
                     continue
 
             if kind == "segment":

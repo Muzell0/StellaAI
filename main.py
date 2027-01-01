@@ -9,6 +9,7 @@
     python main.py --wake oww    force the trained wake word model (models/hey_stella.onnx)
     python main.py --no-web      don't start her web page (http://127.0.0.1:8765)
     python main.py --no-browser  start her page but don't open it (what start-with-Windows uses)
+    python main.py --no-tray     no icon by the clock this time (tray.enabled in config.yaml turns it off for good)
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ from stella.tools import ToolBox
 from stella.voices import planned_tags
 
 DATA = ROOT / "data"   # her private files (conversation log, facts, alarms): gitignored, never pushed
+RESTART_CODE = 75      # exit code that asks launch.py to start her again (the tray icon's Restart)
+QUIT_GRACE_SECONDS = 30   # after Quit or Restart on the tray icon: longest wait for her to sign off
 
 
 # ---------------------------------------------------------------------- boot
@@ -81,6 +84,7 @@ def main() -> int:
     parser.add_argument("--config", default=None, help="path to a config file")
     parser.add_argument("--no-web", action="store_true", help="don't start the web page")
     parser.add_argument("--no-browser", action="store_true", help="start the web page, but don't open it")
+    parser.add_argument("--no-tray", action="store_true", help="don't show the icon by the clock")
     args = parser.parse_args()
 
     load_dotenv()
@@ -194,6 +198,7 @@ def main() -> int:
     inbox: queue.Queue = queue.Queue()
     bus, web = None, None
     webcfg = cfg.get("web", {}) or {}
+    traycfg = cfg.get("tray", {}) or {}
     if webcfg.get("enabled", True) and not args.no_web and not args.ptt:
         from stella.tools.alarms import active as active_alarms
         from stella.tools.timers import active as active_timers
@@ -236,6 +241,12 @@ def main() -> int:
             print(f"[boot] web page couldn't start on port {web.port} ({e}). Change web.port in config.local.yaml.")
             bus, web = None, None
 
+    # The tray icon's tooltip follows her state through the bus, so it needs one even with the page off.
+    from stella import tray as traymod
+    if bus is None and not args.ptt and traymod.wanted(traycfg, args.no_tray):
+        from stella.web import Bus
+        bus = Bus()
+
     watcher = None
     if knowledge.watch is not None:
         def learned(names: list[str]) -> None:
@@ -248,7 +259,7 @@ def main() -> int:
     st = Stella(cfg, brain, speaker, bus=bus, log=log)
     st.farewell = Farewell.from_config(cfg, memory, brain)   # "save tonight's chat?" when he says goodbye
     toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
-    if bus is not None:
+    if web is not None:
         LevelMeter(bus, read_in=lambda: float(getattr(st.mic, "level", 0.0)),
                    read_out=lambda: float(getattr(speaker, "level", 0.0))).start()
 
@@ -284,6 +295,70 @@ def main() -> int:
                 print(f"[boot] remote: off ({e})")
                 remote = None
 
+    # ---- tray icon (Windows): open her page, mute the mic, show/hide the console, restart, quit.
+    # Every button goes through the same queue as the web page, so the main loop does the work.
+    tray = None
+    if not args.ptt:   # push-to-talk waits on Enter in the console, so the icon couldn't reach it
+        muting = {"to": False}
+
+        def toggle_mute() -> None:
+            muting["to"] = not muting["to"]
+            if st.mic is not None and hasattr(st.mic, "muted"):
+                st.mic.muted = muting["to"]      # right away, even mid-reply; the loop catches up after
+            inbox.put(("mute", muting["to"]))
+
+        def sign_off(reason: str) -> None:
+            st.interrupt("tray")                 # mid-reply? she stops, then signs off
+            inbox.put(("quit", reason))
+
+            def force() -> None:                 # something's stuck: don't leave a ghost in the tray
+                print(f"\n[tray] {name} didn't sign off within {QUIT_GRACE_SECONDS}s, so she's closing now.")
+                if tray is not None:
+                    tray.stop()
+                os._exit(RESTART_CODE if reason == "restart" else 0)
+            t = threading.Timer(QUIT_GRACE_SECONDS, force)
+            t.daemon = True
+            t.start()
+
+        def open_page() -> None:
+            import webbrowser
+            webbrowser.open(web.url)
+
+        tray = traymod.start(traycfg, name=name, no_tray=args.no_tray,
+                             open_page=open_page if web is not None else None,
+                             toggle_mute=toggle_mute if hands_free else None, is_muted=lambda: st.muted,
+                             restart=lambda: sign_off("restart"), quit=lambda: sign_off("quit"))
+        if tray is not None:
+            bus.watch(tray.on_event)
+            tray.on_event({"type": "state", "state": bus.state})
+
+    try:
+        run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free)
+    except BaseException:
+        if tray is not None:
+            tray.stop(show_console=True)     # a hidden console mustn't hide what went wrong
+        raise
+
+    st.state("offline")
+    if tray is not None:
+        tray.stop()
+    if watcher is not None:
+        watcher.stop()
+    if web is not None:
+        time.sleep(0.3)  # let the page hear "offline"
+        web.stop()
+    if remote is not None:
+        remote.stop()
+    speaker.close()
+    print(f"  ==== {name} offline ====")
+    if st.exit_reason == "restart":
+        print(f"  ==== {name} restarting ====")
+        return RESTART_CODE
+    return 0
+
+
+def run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free) -> None:
+    """Say hello, then talk until goodbye (or the tray icon's Quit or Restart)."""
     print(f"\n  ==== {name} online ====")
     print("  Say or type 'goodbye' to shut down. Ctrl+C to force quit.")
     if web is not None:
@@ -296,8 +371,7 @@ def main() -> int:
         print("  Tip: tell her your name. In config.local.yaml put:  assistant:  then  user_name: YourName")
     hello_line = pick_greeting(user, time.localtime().tm_hour, resumed=bool(brain.history))
     print(f"{CYAN}{name}:{RESET} {hello_line}")
-    if bus is not None:
-        bus.emit("announce", text=hello_line)
+    st.bus.emit("announce", text=hello_line)
     speaker.say(hello_line)
     speaker.wait()
 
@@ -310,18 +384,23 @@ def main() -> int:
         print()
         run_push_to_talk(st, stt)
 
-    st.state("offline")
-    if watcher is not None:
-        watcher.stop()
-    if web is not None:
-        time.sleep(0.3)  # let the page hear "offline"
-        web.stop()
-    if remote is not None:
-        remote.stop()
-    speaker.close()
-    print(f"  ==== {name} offline ====")
+
+def relaunch(argv: list[str]) -> int:
+    """The tray icon's Restart, when she wasn't started by Stella.exe (which restarts her itself):
+    start a fresh copy with the same options (no new browser tab: her page reconnects by itself)."""
+    import subprocess
+
+    args = list(argv) + ([] if "--no-browser" in argv else ["--no-browser"])
+    cmd = [sys.executable, str(Path(__file__).resolve()), *args]
+    if os.name == "nt":   # a new console for the new copy; this one closes
+        subprocess.Popen(cmd, cwd=str(ROOT), creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        return 0
+    os.execv(sys.executable, cmd)   # replaces this process (never returns)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    if code == RESTART_CODE and not os.environ.get("STELLA_LAUNCHER"):
+        code = relaunch(sys.argv[1:])
+    sys.exit(code)
