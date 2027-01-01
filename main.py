@@ -161,8 +161,10 @@ def main() -> int:
         brain.warmup()
         print(f"[boot] brain ready in {time.perf_counter() - t0:.1f}s")
     except Exception as e:
-        print(f"[boot] brain warmup failed: {e}")
-        print("[boot] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.")
+        from stella.brain import explain_error
+        line, hint = explain_error(e, getattr(brain, "model", ""))
+        print(f"[boot] brain warmup failed: {line}")
+        print(f"[boot] {hint}")
     from stella.gpucheck import brain_on_gpu
     on_gpu = brain_on_gpu(cfg["llm"].get("base_url", "http://127.0.0.1:11434"), cfg["llm"].get("model", ""))
     if on_gpu is not None and on_gpu < 0.98:

@@ -22,7 +22,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 | Speech-to-text | Turns audio into text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the GPU |
 | Brain | Decides what to say | Any OpenAI-compatible local server: [Ollama](https://ollama.com), KoboldCpp, LM Studio |
 | Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) by default (fast, clean); [Chatterbox](https://github.com/resemble-ai/chatterbox) for a more human voice that can laugh and sigh; ElevenLabs or any OpenAI-style voice server. See [docs/VOICES.md](docs/VOICES.md) |
-| Hands | Does things: timers, alarms, apps, sites, PC stats, media | Ollama tool calling + small Python tools in `stella/tools/` |
+| Hands | Does things: timers, alarms, apps, sites, PC stats, media | Tool calling (Ollama, or KoboldCpp / LM Studio when the server takes tools; if it refuses, she carries on without them) + small Python tools in `stella/tools/` |
 | Memory | Remembers your chats and facts about you, searches your notes, saves new ones | A private conversation log and facts file, plus any Obsidian vault or `.md` folders you connect |
 | Her page | See and type to her, timers and alarms, her eyes | A local web page (`http://127.0.0.1:8765`), no extra installs |
 

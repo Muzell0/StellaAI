@@ -21,6 +21,53 @@ from .style import StyleTracker, dedupe_history, drop_repeats, scrub
 from .text import ThinkFilter
 
 MAX_TOOL_ROUNDS = 3
+FINAL_ROUND_NOTE = ("You've already used your tools for this. Don't call any more: answer him now, in your own "
+                    "words, with what the tool results above told you (or say plainly what you couldn't find).")
+
+
+class BrainFormatError(RuntimeError):
+    """The server answered, but not in the format this provider expects (wrong llm.provider)."""
+
+
+def _call_key(call: dict) -> str:
+    fn = call.get("function") or {}
+    args = fn.get("arguments")
+    if not isinstance(args, str):
+        args = json.dumps(args or {}, sort_keys=True)
+    return f"{fn.get('name', '')}:{args}"
+
+
+def _without_tool_turns(messages: list[dict]) -> list[dict]:
+    """The same conversation minus tool calls and tool results, for a server that doesn't take tools."""
+    out = []
+    for m in messages:
+        if m.get("role") == "tool":
+            continue
+        if m.get("tool_calls"):
+            if m.get("content"):
+                out.append({"role": m["role"], "content": m["content"]})
+            continue
+        out.append(m)
+    return out
+
+
+def explain_error(e: Exception, model: str = "") -> tuple[str, str]:
+    """A plain console line for a brain failure, and the hint that goes under it."""
+    name = type(e).__name__
+    text = str(e) or name
+    low = text.lower()
+    if isinstance(e, BrainFormatError):
+        return f"couldn't read the LLM's answer: {text}", "Check llm.provider and llm.base_url in config.yaml."
+    if "not found" in low and "model" in low:
+        pull = f" Run: ollama pull {model}" if model else ""
+        return f"the LLM server doesn't have that model: {text}", f"Check llm.model in config.yaml.{pull}"
+    if "timeout" in name.lower() or "timed out" in low:
+        return f"the LLM took too long to answer ({text})", "Is the model too big for the GPU? Try a smaller llm.model."
+    if ("connect" in name.lower() or "refused" in low or "connection" in low
+            or isinstance(e, (ConnectionError, OSError))):
+        return (f"couldn't reach the LLM: {text}",
+                "Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.")
+    return f"the LLM call failed: {text}", "Check llm.base_url, llm.model and llm.provider in config.yaml."
 
 
 def clean_pasted(text: str) -> str:
@@ -88,6 +135,7 @@ class Brain:
         self.last_stats: dict = {}
         self._send_think = True  # flips off if the server doesn't understand the "think" field
         self._openai = None
+        self._openai_tools_ok = True   # flips off if an OpenAI-style server refuses the tools field
         # One connection reused for every message instead of a new one each time.
         self._http = httpx.Client(timeout=httpx.Timeout(300.0, connect=5.0))
 
@@ -123,7 +171,7 @@ class Brain:
 
     def _messages(self, user_text: str, nudge: str = "") -> list[dict]:
         recent = self.history[-self.history_turns * 2:]
-        if self.tools is not None and "get_time" in self.tools.tools:
+        if self.tools is not None and "get_time" in self.tools.tools and self._openai_tools_ok:
             # She looks the time up with a tool when asked. Tagging every message with the time
             # made a small model think every question was about the time.
             latest = {"role": "user", "content": user_text}
@@ -155,9 +203,15 @@ class Brain:
             self.tools.ctx.turn += 1
         reply: list[str] = []
 
-        for _ in range(MAX_TOOL_ROUNDS + 1):
+        seen_calls: set[str] = set()
+        for round_no in range(MAX_TOOL_ROUNDS + 1):
             self._tool_calls = []
-            stream = self._stream_ollama(messages) if self.provider == "ollama" else self._stream_openai(messages)
+            last_round = round_no == MAX_TOOL_ROUNDS
+            if last_round and self.tools is not None and round_no > 0:
+                # Out of tool rounds: no tools this time, so the model has to answer with what it has
+                # instead of going quiet after one more call.
+                messages.append({"role": "system", "content": FINAL_ROUND_NOTE})
+            stream = self._stream(messages, use_tools=not last_round)
             think = ThinkFilter()
             said: list[str] = []
             for piece in stream:
@@ -175,10 +229,37 @@ class Brain:
                 reply.append(tail)
                 yield tail
 
-            if not self._tool_calls or self.tools is None:
+            if not self._tool_calls or self.tools is None or last_round:
                 break
+            keys = {_call_key(c) for c in self._tool_calls}
+            if keys <= seen_calls:
+                # The exact same call(s) again: running them again won't tell it anything new.
+                # Skip straight to the final round so it answers.
+                messages.append({"role": "assistant", "content": "".join(said)})
+                messages.append({"role": "system", "content": FINAL_ROUND_NOTE})
+                self._tool_calls = []
+                stream = self._stream(messages, use_tools=False)
+                think = ThinkFilter()
+                for piece in stream:
+                    piece = think.feed(piece)
+                    if piece:
+                        reply.append(piece)
+                        yield piece
+                tail = think.flush()
+                if tail:
+                    reply.append(tail)
+                    yield tail
+                break
+            seen_calls |= keys
 
-            messages.append({"role": "assistant", "content": "".join(said), "tool_calls": self._tool_calls})
+            openai_style = self.provider != "ollama"
+            if openai_style:
+                messages.append({"role": "assistant", "content": "".join(said) or None, "tool_calls": [
+                    {"id": c["id"], "type": "function",
+                     "function": {"name": c["function"]["name"], "arguments": c["function"]["raw"]}}
+                    for c in self._tool_calls]})
+            else:
+                messages.append({"role": "assistant", "content": "".join(said), "tool_calls": self._tool_calls})
             for call in self._tool_calls:
                 fn = call.get("function") or {}
                 name, args = fn.get("name", ""), fn.get("arguments") or {}
@@ -188,7 +269,10 @@ class Brain:
                 self.last_tool_calls.append((name, args, result))
                 if self.on_tool:
                     self.on_tool("done", name, args, result)
-                messages.append({"role": "tool", "tool_name": name, "content": result})
+                if openai_style:
+                    messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+                else:
+                    messages.append({"role": "tool", "tool_name": name, "content": result})
 
         self.remember(user_text, "".join(reply))
 
@@ -208,12 +292,8 @@ class Brain:
         """Loads the model into VRAM and pre-reads the system prompt so message #1 is fast."""
         messages = [{"role": "system", "content": self._system_prompt()},
                     {"role": "user", "content": "Reply with just: ok"}]
-        if self.provider == "ollama":
-            for _ in self._stream_ollama(messages, max_tokens=1):
-                pass
-        else:
-            for _ in self._stream_openai(messages, max_tokens=1):
-                pass
+        for _ in self._stream(messages, max_tokens=1):
+            pass
 
     def reset(self) -> None:
         self.history.clear()
@@ -224,7 +304,8 @@ class Brain:
         url = self.base_url
         return url[: -len("/v1")] if url.endswith("/v1") else url
 
-    def _stream_ollama(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
+    def _stream_ollama(self, messages: list[dict], max_tokens: int | None = None,
+                       use_tools: bool = True) -> Iterator[str]:
         body = {
             "model": self.model,
             "messages": messages,
@@ -238,7 +319,7 @@ class Brain:
         }
         if self.disable_thinking and self._send_think:
             body["think"] = False
-        if self.tools is not None:
+        if self.tools is not None and use_tools:
             # Always send the tools (even for warmup) so the cached prompt prefix matches.
             body["tools"] = self.tools.schemas()
 
@@ -256,7 +337,12 @@ class Brain:
                 for line in r.iter_lines():
                     if not line:
                         continue
-                    data = json.loads(line)
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        raise BrainFormatError(
+                            "the LLM server answered in a format that isn't Ollama's. If it's KoboldCpp or "
+                            "LM Studio, set llm.provider: openai in config.yaml") from None
                     if data.get("error"):
                         raise RuntimeError(f"Ollama error: {data['error']}")
                     msg = data.get("message") or {}
@@ -269,26 +355,69 @@ class Brain:
                         self.last_stats = _ollama_stats(data)
         if retry_without_think:
             self._send_think = False
-            yield from self._stream_ollama(messages, max_tokens)
+            yield from self._stream_ollama(messages, max_tokens, use_tools)
 
-    def _stream_openai(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
+    def _stream(self, messages: list[dict], max_tokens: int | None = None,
+                use_tools: bool = True) -> Iterator[str]:
+        if self.provider == "ollama":
+            return self._stream_ollama(messages, max_tokens, use_tools)
+        return self._stream_openai(messages, max_tokens, use_tools)
+
+    def _stream_openai(self, messages: list[dict], max_tokens: int | None = None,
+                       use_tools: bool = True) -> Iterator[str]:
+        """OpenAI-style servers (KoboldCpp, LM Studio, llama.cpp). Tools go out in the OpenAI format;
+        a server that refuses them gets the same request without tools, and tools stay off after that."""
         if self._openai is None:
             from openai import OpenAI
             self._openai = OpenAI(base_url=self.base_url, api_key=self.api_key)
-        stream = self._openai.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=self.temperature,
-            max_tokens=max_tokens or self.max_tokens,
-            stream=True,
-        )
+        kwargs = dict(model=self.model, messages=messages, temperature=self.temperature,
+                      max_tokens=max_tokens or self.max_tokens, stream=True)
+        send_tools = self.tools is not None and use_tools and self._openai_tools_ok
+        if send_tools:
+            kwargs["tools"] = self.tools.schemas()
+        try:
+            stream = self._openai.chat.completions.create(**kwargs)
+        except Exception as e:
+            status = getattr(e, "status_code", None)
+            if not send_tools or status not in (400, 404, 415, 422, 500, 501):
+                raise
+            # This server doesn't take tools. Carry on without them rather than failing every message.
+            self._openai_tools_ok = False
+            print(f"[brain] this LLM server refused tools ({status}), so timers, apps and the rest are off "
+                  "for this run. Ollama supports them fully.")
+            kwargs.pop("tools", None)
+            kwargs["messages"] = _without_tool_turns(messages)
+            stream = self._openai.chat.completions.create(**kwargs)
         self.last_stats = {}
+        calls: dict[int, dict] = {}
         for chunk in stream:
-            if chunk.choices:
-                content = chunk.choices[0].delta.content
-                if content:
-                    yield content
-
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            content = getattr(delta, "content", None)
+            if content:
+                yield content
+            for tc in getattr(delta, "tool_calls", None) or []:
+                slot = calls.setdefault(getattr(tc, "index", 0) or 0, {"id": "", "name": "", "args": ""})
+                if getattr(tc, "id", None):
+                    slot["id"] = tc.id
+                fn = getattr(tc, "function", None)
+                if fn is not None:
+                    if getattr(fn, "name", None):
+                        slot["name"] += fn.name
+                    if getattr(fn, "arguments", None):
+                        slot["args"] += fn.arguments
+        for i in sorted(calls):
+            c = calls[i]
+            if not c["name"]:
+                continue
+            try:
+                args = json.loads(c["args"]) if c["args"].strip() else {}
+            except json.JSONDecodeError:
+                args = {}
+            self._tool_calls.append({"id": c["id"] or f"call_{i}",
+                                     "function": {"name": c["name"], "arguments": args,
+                                                  "raw": c["args"] or "{}"}})
 
 def _ollama_stats(d: dict) -> dict:
     """Turns Ollama's nanosecond counters into readable numbers."""

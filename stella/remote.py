@@ -143,7 +143,10 @@ class RemoteServer:
 
             def _gate(self) -> bool:
                 """True if this request may go on (it already got its error answer otherwise)."""
-                length = min(int(self.headers.get("Content-Length") or 0), 1024)
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 1024))
+                except ValueError:        # a junk header shouldn't take the handler down
+                    length = 0
                 if length:
                     self.rfile.read(length)        # the body is ignored; just don't leave it hanging
                 ip = self.client_address[0]

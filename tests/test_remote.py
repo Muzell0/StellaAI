@@ -315,3 +315,16 @@ def test_remote_press_mid_reply_cuts_her_off_and_keeps_what_she_said(monkeypatch
     st._responding = True
     st.interrupt("remote")                         # mid-reply: she stops now
     assert st.speaker.cut == 1 and st.cut_info["heard"] == "Sure, so the" and st.cut_info["how"] == "remote"
+
+
+def test_junk_content_length_doesnt_hang_or_crash(server):
+    """A negative or non-numeric Content-Length used to read until the socket closed, or crash the handler."""
+    srv, port, pressed = server
+    for bad in (b"-5", b"abc"):
+        s = socket.create_connection(("127.0.0.1", port), timeout=3)
+        s.sendall(b"POST /remote/wake HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + TOKEN.encode()
+                  + b"\r\nContent-Length: " + bad + b"\r\n\r\n")
+        reply = s.recv(4096)
+        s.close()
+        assert reply.startswith(b"HTTP/1.")
+    assert call(port, "/remote/wake")[0] == 200           # still answering normally

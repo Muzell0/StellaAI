@@ -9,7 +9,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from stella.brain import format_stats
+from stella.brain import explain_error, format_stats
 from stella.sounds import ThinkingCue
 from stella.style import (_words, drop_repeats, is_assistant_ism, is_copy, is_repeat, least_repeated,
                           opening_words, scrub)
@@ -352,8 +352,9 @@ class Stella:
             print()
         except Exception as e:
             stream.close()
-            print(f"\n[brain] couldn't reach the LLM: {e}")
-            print("[brain] Is Ollama (or KoboldCpp) running? Check llm.base_url and llm.model in config.yaml.\n")
+            line, hint = explain_error(e, getattr(self.brain, "model", ""))
+            print(f"\n[brain] {line}")
+            print(f"[brain] {hint}\n")
             self.bus.emit("error", text="I can't reach my brain. Is Ollama running?")
             self._thinking.cancel()
             self.ui_sound("miss")

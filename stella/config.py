@@ -24,6 +24,13 @@ def _merge(base: dict, override: dict) -> dict:
     for key, value in (override or {}).items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value)
+        elif value is None and isinstance(out.get(key), dict):
+            continue        # "llm:" with everything under it commented out: keep the defaults
+        elif isinstance(out.get(key), dict):
+            # A section turned into a plain value ("llm: qwen3"): that would silently throw away every
+            # default under it, so keep the defaults and say what's wrong.
+            print(f"[config] '{key}' in config.local.yaml should be a section with settings indented under "
+                  f"it, not '{value}'. Ignoring it and using the defaults for {key}.")
         else:
             out[key] = value
     return out
