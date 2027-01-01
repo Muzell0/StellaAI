@@ -42,6 +42,7 @@ from stella.knowledge import FolderWatcher, KnowledgeBase, watch_settings
 from stella.memory import ConversationLog, FactStore, Memory, VaultWriter
 from stella.modes import run_hands_free, run_push_to_talk, run_text
 from stella.remote import RemoteError, RemoteServer, remote_settings
+from stella.semantic import build_semantic
 from stella.speak import Speaker
 from stella.style import pick_greeting
 from stella.tools import ToolBox
@@ -121,12 +122,19 @@ def main() -> int:
     memory = Memory(log, writer, str(mcfg.get("vault_saves", "ask")), facts=facts,
                     session_gap_hours=float(mcfg.get("session_gap_hours", 2) or 2))
     if knowledge:
+        # Meaning search (knowledge.semantic): only if Ollama already has the embedding model. One quick
+        # look at Ollama here; the index itself builds in the background, so boot doesn't wait for it.
+        knowledge.semantic, sem_line = build_semantic(cfg["knowledge"], cfg["llm"], DATA / "embeddings", say=status)
         knowledge.refresh()
         st_ = knowledge.stats()
         print(f"[boot] notes: {', '.join(st_['sources'])} ({st_['notes']} notes; {memory.describe()})")
         if knowledge.watch is not None:
             print(f"[boot] notes: watching {knowledge.watch[1]} for new notes and docs "
                   f"({st_['watched']} there now; checks every {watch['seconds']:g}s, read-only)")
+        if sem_line:
+            print(f"[boot] notes: {sem_line}")
+        if knowledge.semantic is not None and not knowledge.semantic.enabled:
+            knowledge.semantic.wait_for_ollama()      # Ollama not up yet: switch on if it shows up soon
     toolbox = ToolBox(cfg.get("tools", {}), knowledge=knowledge, memory=memory, data_dir=DATA)
     if toolbox.tools:
         print(f"[boot] tools: {', '.join(toolbox.tools)}")

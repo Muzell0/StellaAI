@@ -13,6 +13,10 @@ classic search-engine scoring: rare words that show up a lot in a section count 
 with a boost for words in the note's title). No AI model or extra download needed, and it
 re-reads changed notes automatically. Nothing here ever writes to your files.
 
+Meaning search (optional, stella/semantic.py): if Ollama has an embedding model (nomic-embed-text),
+sections are also matched by what they mean, and both rankings are merged. Without it, or whenever
+Ollama has trouble, search is keyword only, exactly as before.
+
 Watch folder (off by default): one more folder, set with knowledge.watch_folder, where you can
 drop notes and documents (.md, .txt, .docx, .html, and .pdf if pypdf is installed). Anything
 dropped there becomes searchable like a note, and FolderWatcher notices new files on its own
@@ -243,7 +247,7 @@ def _resolve(path) -> Path:
 
 
 class KnowledgeBase:
-    def __init__(self, sources: list[dict] | None, watch: dict | None = None) -> None:
+    def __init__(self, sources: list[dict] | None, watch: dict | None = None, semantic=None) -> None:
         self.sources = []
         for s in sources or []:
             path = _resolve(s.get("path", ""))
@@ -260,6 +264,7 @@ class KnowledgeBase:
         self._fingerprint = None
         self._df: Counter = Counter()
         self._avg_len = 1.0
+        self.semantic = semantic    # a stella.semantic.SemanticIndex, or None for keyword search only
 
     def __bool__(self) -> bool:
         return bool(self.sources) or self.watch is not None
@@ -320,6 +325,8 @@ class KnowledgeBase:
         self._docs = {k: v for k, v in self._docs.items() if k in live}   # forget deleted files
         self.notes = notes
         self._build_chunks()
+        if self.semantic is not None:   # embed new or changed sections in the background
+            self.semantic.schedule(self.chunks)
         return True
 
     def watched_notes(self) -> list[Note]:
@@ -350,15 +357,12 @@ class KnowledgeBase:
 
     # ------------------------------------------------------------------ search
 
-    def search(self, query: str, k: int = 5) -> list[tuple[Chunk, float]]:
-        self.refresh()
-        q = tokenize(query)
-        if not q or not self.chunks:
-            return []
-        n_docs = len(self.chunks)
+    def _bm25(self, q: list[str], chunks: list[Chunk]) -> list[tuple[int, float]]:
+        """[(chunk number, BM25 score)] for every section that has any of the words, best first."""
+        n_docs = len(chunks)
         k1, b = 1.5, 0.75
         scored = []
-        for c in self.chunks:
+        for i, c in enumerate(chunks):
             score = 0.0
             for t in q:
                 tf = c.tokens.get(t)
@@ -367,11 +371,27 @@ class KnowledgeBase:
                 idf = math.log(1 + (n_docs - self._df[t] + 0.5) / (self._df[t] + 0.5))
                 score += idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * c.length / self._avg_len))
             if score > 0:
-                scored.append((c, score))
+                scored.append((i, score))
         scored.sort(key=lambda x: x[1], reverse=True)
+        return scored
+
+    def search(self, query: str, k: int = 5) -> list[tuple[Chunk, float]]:
+        """The best sections for a question: [(chunk, score)], best first. Keyword (BM25) ranking,
+        merged with meaning search when it's on and ready (the score is then the fused score)."""
+        self.refresh()
+        chunks = self.chunks
+        if not chunks:
+            return []
+        q = tokenize(query)
+        ranked = self._bm25(q, chunks) if q else []
+        meaning = self.semantic.rank(query, chunks) if self.semantic is not None else None
+        if meaning:
+            from .semantic import fuse
+            ranked = fuse(ranked, meaning)
         # At most two sections per note, so one long note doesn't crowd out the rest.
         out, per_note = [], Counter()
-        for c, s in scored:
+        for i, s in ranked:
+            c = chunks[i]
             if per_note[id(c.note)] >= 2:
                 continue
             per_note[id(c.note)] += 1

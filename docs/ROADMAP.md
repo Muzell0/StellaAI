@@ -45,7 +45,7 @@
 - [x] How she talks: character bible (prompts/stella_examples.md), assistant-speak scrubbing, repetition notes, time-aware greetings, numbers spoken naturally, real laughs/sighs with Chatterbox Turbo
 - [x] Long-term memory file of facts about the user (remember / forget / list, data/facts.md, capped, in her prompt)
 - [x] Search and read personal notes (any number of Obsidian vaults or .md folders, read-only, BM25, live refresh)
-- [ ] Semantic search over notes (embeddings) on top of keyword search
+- [x] Semantic search over notes (embeddings) on top of keyword search (local Ollama nomic-embed-text, auto/on/off, cached, background index, falls back to keywords)
 - [x] End-of-session summaries: ask her to recap or save tonight's chat as a note (a break over memory.session_gap_hours starts a new sitting)
 - [ ] She offers the summary herself when you say goodbye after a long chat
 - [ ] Tune the personality prompt; maybe fine-tune a model on Stella's style

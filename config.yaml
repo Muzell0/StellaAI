@@ -151,6 +151,12 @@ knowledge:
                                   # she notices new files by herself and can search them. Read-only. Empty = off
   watch_name: Drop folder         # what she calls it ("I found it in your Drop folder")
   watch_seconds: 10               # how often she checks it for new files
+  semantic: auto                  # meaning search on top of keyword search ("looking after my car" finds your
+                                  # tire rotation note). auto = only if Ollama already has embed_model (nothing
+                                  # is ever downloaded for you; to turn it on: ollama pull nomic-embed-text).
+                                  # on = same, but says clearly at boot if the model is missing. off = keywords only
+  embed_model: nomic-embed-text   # the Ollama embedding model (small, ~270 MB). Cached in data/embeddings (never pushed)
+  semantic_min_score: 0.5         # how alike (0 to 1) a section must be to count as a meaning match
 
 memory:
   conversations: true             # keep a private log of your chats (data/conversations, never pushed) and let her search it
