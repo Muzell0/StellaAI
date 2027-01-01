@@ -59,3 +59,16 @@
 - [x] Plug-and-play voices: Kokoro, Chatterbox (own venv, auto-started server), ElevenLabs, any OpenAI-style server; voice bake-off script
 - [x] Custom voice tooling: record, prep and check a clip for Chatterbox to clone, or blend Kokoro voices (scripts/make_voice.py, tts.custom_voice)
 - [ ] Pick and record Stella's final voice
+
+## Phase 6: Her own chat app
+- [x] Many chats, like Claude or ChatGPT: a sidebar grouped Today / Yesterday / Earlier, new, rename, delete (confirmed on the page), switch; each chat is its own file in data/chats (atomic writes, damaged files skipped)
+- [x] Switching swaps her memory to that chat (its last llm.history_turns exchanges); switches wait for her to finish a reply, so nothing gets mixed up; the last chat reopens after a restart within memory.resume_hours
+- [x] Chats name themselves from your first message (no extra brain call); rename overrides
+- [x] Search across every chat, jumping to the message that matched
+- [x] Her replies as safe markdown (bold, italics, lists, code blocks with Copy, web links only), Copy on every message, Regenerate her last reply, Stop mid-reply
+- [x] Works on the phone too: the sidebar becomes a slide-over drawer, and every new route sits behind the same phone key check
+- [x] Fully offline page (no web fonts or CDNs)
+- [ ] Model picker (switch her brain from the page)
+- [ ] File attachments (drop a file or picture into a chat)
+- [ ] Installable phone app (PWA: home screen icon, full screen)
+- [ ] Desktop app window (her page in its own window instead of a browser tab)

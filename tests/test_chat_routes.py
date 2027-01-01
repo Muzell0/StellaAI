@@ -74,6 +74,15 @@ def test_markdown_file_is_served(app):
     assert local(web, "GET", "/web/markdown.js")[0] == 404 and local(web, "GET", "/../web.py")[0] == 404
 
 
+def test_the_page_works_offline_and_loads_the_renderer(app):
+    import re
+    web, _, _, _ = app
+    html = local(web, "GET", "/")[2].decode()
+    assert '<script src="/markdown.js"></script>' in html
+    assert not re.search(r"<(script|link|img|iframe)[^>]+(src|href)=[\"']?(https?:)?//", html)   # nothing from the internet
+    assert "fonts.googleapis" not in html and "innerHTML = fmt(text)" not in html
+
+
 def test_actions_are_queued_for_the_main_loop(app):
     web, inbox, session, stops = app
     chat = session.active

@@ -11,7 +11,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
                               starts talking before she's done thinking
 ```
 
-> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser and an icon by the clock. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. You can open her page on your phone over Tailscale. Next up: Google Calendar. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own chat app in your browser (separate chats, search, formatted replies) and an icon by the clock. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. You can open her page on your phone over Tailscale. Next up: Google Calendar. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it's built
 
@@ -131,6 +131,7 @@ python main.py
 - **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk. With clap wake on (below), **clap twice** instead.
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
 - **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
+- **Her chats (like Claude or ChatGPT):** her page keeps separate conversations in a sidebar, grouped Today, Yesterday and Earlier. **New** starts a fresh chat (she forgets the last one until you go back to it), clicking a chat reopens it right where you left off (she remembers its last `llm.history_turns` exchanges), and the pencil and bin icons rename or delete one (delete asks first, on the page). What you say out loud and what you type both land in the open chat, and each new chat names itself from your first message. **Search** (or **Ctrl+K**) looks through every chat and jumps to the message that matched. Her replies show proper formatting (bold, lists, code blocks with a **Copy** button, links), every message has **Copy**, her last reply has **Regenerate** (asks again and replaces it), and **Stop** (or **Esc**) cuts her off mid-reply, the same as talking over her. Restart within `memory.resume_hours` and the chat you had open comes back. On a narrow window or your phone the sidebar slides in from the menu button. Chats are saved in `data/chats` (one file each, never pushed); `memory.chats: false` turns them off and brings back the old single running log. Switching chats while she's still answering waits for her to finish (or press Stop), so a reply always lands in the chat it started in.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**, or pick **Quit** on her tray icon. After a long chat, "goodbye" first asks whether to save it to your vault as a note; say yes, or just stay quiet (or say goodbye again) and she signs off. Quit on the tray icon skips the question, and Ctrl+C always quits right away.
 - **Tray icon (Windows):** while she runs, her icon sits by the clock, and hovering over it shows what she's doing (waiting, listening, thinking, talking, muted). Right-click it to:
@@ -347,6 +348,7 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
 | `knowledge.semantic` | Meaning search over your notes: `auto` (on if Ollama has `nomic-embed-text`), `on`, or `off`. |
 | `web.port` / `web.open_browser` | Her page's port, and whether it opens on boot. |
+| `memory.chats` | Separate chats on her page (sidebar, search, rename, delete), saved in `data/chats`. On by default. |
 | `tray.enabled` | Her icon by the clock: `auto` (on for Windows, off elsewhere), `true` or `false`. `--no-tray` skips it for one run. |
 | `tray.hide_console` | `true` hides her console window once the icon is up (the icon's menu brings it back). Off by default. |
 
@@ -478,8 +480,10 @@ StellaAI/
 │   ├── knowledge.py        indexes your notes for search
 │   ├── semantic.py         meaning search for your notes (Ollama embeddings, cached)
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
+│   ├── chats.py            her page's chats: one file each in data/chats, the open chat and her memory of it
 │   ├── web.py              her page: local server + live event stream (+ phone access over Tailscale)
 │   ├── web/index.html      the page itself
+│   ├── web/markdown.js     safe markdown for her replies (escapes everything first, web links only)
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
 │   ├── tray.py             the icon by the clock: her page, mute, console, restart, quit
 │   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
