@@ -44,6 +44,7 @@ except ModuleNotFoundError:
         + ("" if venv.exists() else "\n(No .venv folder found here. See the README's setup steps.)\n")
     )
 
+from stella import busy as saving
 from stella.brain import Brain
 from stella.config import ROOT, ConfigError, load_config
 from stella.core import CYAN, RESET, Stella, status, voice_prompt
@@ -294,6 +295,7 @@ def main() -> int:
         from stella.attachments import Limits
         web.brain, web.data_dir, web.llm_cfg = brain, DATA, cfg["llm"]     # her page's model picker
         web.limits = Limits.from_config(cfg)                                # and attachments (hard limits)
+        web.on_quit = lambda: quit_while_loading(speaker)   # until she's listening, then it's sign_off below
         try:
             web.start()
             print(f"[boot] web page: {web.url}")
@@ -439,6 +441,21 @@ def main() -> int:
         print(f"  ==== {name} restarting ====")
         return RESTART_CODE
     return 0
+
+
+def quit_while_loading(speaker, leave=os._exit) -> None:
+    """/api/quit before she's ready. Her ears can take a minute to load and nothing reads the queue yet,
+    so there's no goodbye to run: let a save finish, close the voice server she started, and go."""
+    print("[web] closing before she finished loading")
+    try:
+        deadline = time.monotonic() + QUIT_GRACE_SECONDS
+        while saving.active() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        speaker.close()
+    except Exception as e:  # noqa: BLE001  whatever it was, she still closes
+        print(f"[web] couldn't close her voice: {e}")
+    finally:
+        leave(0)
 
 
 def run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free,
