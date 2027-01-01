@@ -54,7 +54,7 @@
 - [x] Her web page: live chat, type or tap to talk, tool and note chips, timers, wake word meter, and her text-drawn eye (blinks, darting looks, pupil follows voice, pull-back intro) plus ASCII and space black hole themes
 - [ ] Phone access over Tailscale
 - [ ] Hub device: a screen + mic + speaker satellite (Pi 5 or similar) running her page and mic, with the brain and voice staying on the PC. A mic array with built-in echo cancelling and beamforming (ReSpeaker-style or a USB speakerphone) makes barge-in on speakers as clean as headphones
-- [ ] Clap detection (Iron Man 2 style)
+- [x] Clap detection (Iron Man 2 style): clap twice to wake her, opt-in (`wake.clap`), rejects single and triple claps, talking, typing and music beats, never listens while she talks
 - [ ] Smart home control (Home Assistant / smart plugs)
 - [x] Plug-and-play voices: Kokoro, Chatterbox (own venv, auto-started server), ElevenLabs, any OpenAI-style server; voice bake-off script
 - [x] Custom voice tooling: record, prep and check a clip for Chatterbox to clone, or blend Kokoro voices (scripts/make_voice.py, tts.custom_voice)

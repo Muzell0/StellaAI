@@ -127,7 +127,7 @@ Then the real thing, hands-free:
 python main.py
 ```
 
-- **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk.
+- **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk. With clap wake on (below), **clap twice** instead.
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
 - **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
@@ -136,6 +136,11 @@ python main.py
 Out of the box she uses the **name check** (Whisper listens for her name). For a proper Alexa-style wake word, train "Hey Stella" with [docs/WAKE_WORD.md](docs/WAKE_WORD.md) and drop the file in `models/`. She switches over automatically.
 
 Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mode.
+
+**Clap to wake her (optional, Iron Man 2 style):** set `wake.clap: true` in `config.local.yaml`, then **clap twice** (about 0.15 to 0.8 s apart) and wait for the chime, just like "Hey Stella". The boot log says `[boot] clap wake: on` when it's working. One clap, three or more claps, talking, typing and music don't count, and she never listens for claps while she's talking or making any sound. It errs on the side of missing a clap rather than waking for nothing, so if the room is loud (music playing) she ignores claps until it quiets down. Tuning:
+- She misses your claps: `wake.clap_sensitivity: high` (or a number up to `1`), or clap a bit louder and closer to the mic.
+- She wakes on her own: `wake.clap_sensitivity: low` (or a number down to `0`).
+- Want to see what she hears? `wake.show_claps: true` prints every sharp sound with its numbers and whether it counted (for example `too bassy` for a desk knock, `three or more claps: not a wake`).
 
 **Keychain remote (optional):** a one-button ESP32 remote on your Wi-Fi can wake her (click), hold-to-talk, or make her stop (double-click). It's off by default, needs a token you make with `python scripts/remote_token.py`, and only answers your home network. Parts, wiring, sketch, and setup: [hardware/esp32_remote/README.md](hardware/esp32_remote/README.md).
 
@@ -276,6 +281,7 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `wake.threshold` | Wake word sensitivity. Lower if she misses you, higher if she wakes up randomly. |
 | `wake.follow_up_seconds` | How long she keeps listening after answering, so you can reply without her name. |
 | `wake.sounds` | Turn the chimes on or off (this also turns off the thinking sound and the "didn't catch that" blip). |
+| `wake.clap` | Clap twice to wake her (`false` by default). `wake.clap_sensitivity` is `low`, `medium` or `high`, or 0 (strictest) to 1 (easiest). `wake.clap_gap_seconds` is how far apart the two claps can be (`[0.15, 0.8]`), `wake.clap_cooldown_seconds` how long claps are ignored after a clap wake, and `wake.show_claps: true` prints what the clap detector hears. |
 | `wake.thinking_sound` | A quiet pulse if her first word takes longer than `wake.thinking_delay_seconds` (0.8 by default); it fades out the moment she starts talking. Volume is `wake.thinking_volume`. Voice modes only, never in `--text`. |
 | `tools.groups` | Which tool groups are on: `timers` (timers, alarms and the clock), `apps`, `system`, `media`. |
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
@@ -336,7 +342,7 @@ Stella automatically falls back to running Whisper on the CPU, so it still works
 Check you're using the right mic (`audio.input_device`, numbers from `check_setup.py`). If she hears you but ignores you in name-check mode, set `wake.show_ignored: true` to see what Whisper thought you said; if it keeps spelling her name oddly, add that spelling to `wake.names`. You can also lower `vad.threshold` to `0.4`.
 
 **Stella wakes up on her own / from YouTube or Discord**
-In name-check mode, anything that starts with "Stella" counts, including other people. Train the real wake word ([docs/WAKE_WORD.md](docs/WAKE_WORD.md)). With the wake word model, raise `wake.threshold`.
+In name-check mode, anything that starts with "Stella" counts, including other people. Train the real wake word ([docs/WAKE_WORD.md](docs/WAKE_WORD.md)). With the wake word model, raise `wake.threshold`. If the boot log and status show `(double clap)`, it was clap wake: set `wake.clap_sensitivity: low`, or turn `wake.show_claps` on to see which sound fooled it.
 
 **Push-to-talk mode doesn't hear me / never starts recording**
 Your mic might be too quiet for the auto-calibrated threshold. Look at the `mic threshold` number at boot, then set `audio.energy_threshold` in the config to something lower (try `0.005`).
@@ -386,6 +392,7 @@ StellaAI/
 │   ├── listener.py         hands-free: always-on mic, wake, follow-up, barge-in
 │   ├── echo.py             echo canceller + speakers-vs-headphones detection
 │   ├── wake.py             "Hey Stella" model + name check
+│   ├── clap.py             clap twice to wake her (double-clap detector)
 │   ├── vad.py              Silero voice detector
 │   ├── audio.py            push-to-talk mic
 │   ├── player.py           gapless audio output + natural pauses

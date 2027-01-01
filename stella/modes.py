@@ -156,6 +156,9 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     show_ignored = bool(wcfg.get("show_ignored", False))
 
     mode, detector = setup_wake(cfg, forced_wake)
+    from stella.clap import clap_settings, make_clap
+    clap = make_clap(wcfg)
+    show_claps = bool(wcfg.get("show_claps", False))
     matcher = NameMatcher(wcfg.get("names") or [st.name])
     print("[boot] loading voice detector...")
     vad = load_vad()
@@ -170,7 +173,13 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         silence_seconds=float(cfg["audio"].get("silence_seconds", 0.6)),
         device=cfg["audio"].get("input_device"),
         early_seconds=early,
+        clap=clap,
     )
+    listener.clap_debug = show_claps
+    if clap is not None:
+        cs = clap_settings(wcfg)
+        print(f"[boot] clap wake: on (clap twice, {cs['gap'][0]:g} to {cs['gap'][1]:g} s apart; "
+              f"sensitivity {cs['label']}; never while she's talking)")
     ears = stt
     if early and stt is not None:
         from stella.stt import EarlyTranscriber
@@ -206,9 +215,12 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         how = f"say \"Hey {st.name}\" (wake word model: {detector.name})"
     else:
         how = f"say \"{st.name}, ...\" or \"Hey {st.name}, ...\" in one breath"
+    if clap is not None:
+        how += ", or clap twice"
     print(f"\n  Hands-free: {how}. Or just type and press Enter.\n")
-    st.bus.emit("mode", mode="hands-free", wake=mode,
-                hint=f"Say \"Hey {st.name}\"" if mode == "oww" else f"Say \"{st.name}\"")
+    hint = f"Say \"Hey {st.name}\"" if mode == "oww" else f"Say \"{st.name}\""
+    st.bus.emit("mode", mode="hands-free", wake=mode, clap=clap is not None,
+                hint=hint + (" or clap twice" if clap is not None else ""))
 
     def chime(kind: str) -> None:
         if sounds:
@@ -305,6 +317,17 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                 st.state("listening", seconds=5.0)
                 st.bus.emit("wake", score=round(float(payload), 3))
                 status(f"(wake word {payload:.2f}) listening...")
+                continue
+
+            if kind == "clap":   # double clap (wake.clap): same as the wake word
+                chime("wake")
+                st.state("listening", seconds=5.0)
+                st.bus.emit("wake", score=1.0, via="clap")
+                status("(double clap) listening...")
+                continue
+
+            if kind == "clap_note":   # wake.show_claps: what the clap detector made of a sharp sound
+                status(f"(clap check: {payload})")
                 continue
 
             if kind == "near":

@@ -67,6 +67,11 @@ wake:
   show_ignored: false             # name check: print things it heard that weren't for her (handy for testing)
   barge_in: auto                  # talk over her and she stops to listen. auto: works out speakers vs headphones
                                   # by itself (echo canceller: pip install livekit). off: she can't be cut off
+  clap: false                     # clap twice to wake her (like saying "Hey Stella" and waiting for the chime). Opt-in
+  clap_sensitivity: medium        # low / medium / high, or a number from 0 (strictest) to 1 (easiest)
+  clap_gap_seconds: [0.15, 0.8]   # how far apart the two claps can be. Three or more claps never count
+  clap_cooldown_seconds: 2        # after a clap wake, ignore claps this long
+  show_claps: false               # print every sharp sound she hears and whether it counted as a clap (for tuning)
 
 vad:
   threshold: 0.5                  # how sure the voice detector must be that it's speech (0 to 1)
