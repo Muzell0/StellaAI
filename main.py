@@ -157,6 +157,12 @@ def main() -> int:
               + (f", over the {facts.max_facts} limit, so only the first {facts.max_facts} are used"
                  if known > facts.max_facts else ""))
     from stella.gpucheck import resolve_brain
+    from stella.config import read_local
+    from stella.models import startup_model
+    # config.local.yaml's llm.model wins, then his pick on the page (settings.json), then config.yaml
+    cfg["llm"]["model"], model_from = startup_model(cfg, DATA, read_local(args.config))
+    if model_from != "config.yaml":
+        print(f"[boot] brain: {cfg['llm']['model']} (from {model_from})")
     if str(cfg["llm"].get("model") or "auto").lower() == "auto":   # pick the brain that fits this GPU
         cfg["llm"]["model"] = resolve_brain(cfg["llm"])
         print(f"[boot] brain: llm.model is auto, so {cfg['llm']['model']} (fits this graphics card)")

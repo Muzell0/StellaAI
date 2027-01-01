@@ -10,6 +10,7 @@ Two ways to talk to it:
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator
@@ -136,6 +137,8 @@ class Brain:
         self._send_think = True  # flips off if the server doesn't understand the "think" field
         self._openai = None
         self._openai_tools_ok = True   # flips off if an OpenAI-style server refuses the tools field
+        self._model_lock = threading.Lock()
+        self.warm_state = ""           # set_model's background warmup: warming / ready / failed: why
         # One connection reused for every message instead of a new one each time.
         self._http = httpx.Client(timeout=httpx.Timeout(300.0, connect=5.0))
 
@@ -169,17 +172,33 @@ class Brain:
             prompt += "\n/no_think"  # Qwen3 soft switch, backup for servers without a think flag
         return prompt
 
-    def _messages(self, user_text: str, nudge: str = "") -> list[dict]:
+    def _messages(self, user_text: str, nudge: str = "", attachments=None) -> list[dict]:
         recent = self.history[-self.history_turns * 2:]
+        # Files he attached ride along on the newest message only (text first, then his words), so the
+        # cached prefix (system prompt + older turns) never changes and later turns don't resend them.
+        files = ""
+        if attachments:
+            from .attachments import context_block
+            files = context_block(attachments)
+        words = f"{files}\n\n{user_text}" if files else user_text
         if self.tools is not None and "get_time" in self.tools.tools and self._openai_tools_ok:
             # She looks the time up with a tool when asked. Tagging every message with the time
             # made a small model think every question was about the time.
-            latest = {"role": "user", "content": user_text}
+            latest = {"role": "user", "content": words}
         else:
             # No tools: the time rides along on the newest message only, so the cached prefix
             # (system prompt + older turns) never changes.
             now = datetime.now().strftime("%I:%M %p").lstrip("0")
-            latest = {"role": "user", "content": f"{user_text}\n\n[current time: {now}]"}
+            latest = {"role": "user", "content": f"{words}\n\n[current time: {now}]"}
+        if attachments:
+            from .attachments import images_for_brain
+            pictures = images_for_brain(attachments)
+            if pictures and self.provider == "ollama":
+                latest["images"] = [b64 for _, b64 in pictures]
+            elif pictures:
+                latest["content"] = [{"type": "text", "text": latest["content"]}] + [
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+                    for mime, b64 in pictures]
         # A per-reply note about what she's been overusing goes right before his message, so the
         # cached part of the conversation (system prompt + older turns) never changes.
         note = self.style.note(recent, user_text) if self.style else ""
@@ -190,13 +209,16 @@ class Brain:
 
     # ------------------------------------------------------------------ public
 
-    def stream_reply(self, user_text: str, nudge: str = "") -> Iterator[str]:
+    def stream_reply(self, user_text: str, nudge: str = "", attachments=None) -> Iterator[str]:
         """Yields Stella's reply piece by piece as the model generates it.
 
         If the model asks to use a tool, the tool runs, its result goes back to the model, and the
         model continues; everything it says along the way is streamed out as one reply.
+
+        attachments: files he attached to this message (stella.attachments.Attachment). Their text and
+        pictures go to the model on this turn only; her memory keeps his words plus "[attached: name]".
         """
-        messages = self._messages(user_text, nudge)
+        messages = self._messages(user_text, nudge, attachments)
         self.last_tool_calls = []
         if self.tools is not None and not nudge:   # a retry is the same turn, not a new one
             self.tools.ctx.last_user_text = user_text
@@ -274,6 +296,10 @@ class Brain:
                 else:
                     messages.append({"role": "tool", "tool_name": name, "content": result})
 
+        if attachments:
+            from .attachments import history_marker
+            marker = history_marker(attachments)
+            user_text = f"{user_text}\n{marker}" if user_text.strip() else marker
         self.remember(user_text, "".join(reply))
 
     def remember(self, user_text: str, reply: str) -> None:
@@ -312,6 +338,72 @@ class Brain:
 
     def reset(self) -> None:
         self.history.clear()
+
+    # ------------------------------------------------------------------ switching models
+
+    def llm_settings(self) -> dict:
+        """The bits of llm config that find her server (for stella.models)."""
+        return {"base_url": self.base_url, "provider": self.provider, "api_key": self.api_key}
+
+    def set_model(self, name: str, *, warm: bool = True, installed: list[str] | None = None,
+                  unload_previous: bool = True) -> dict:
+        """Switch her brain to another installed model, right now, without a restart.
+
+        Checks the server has it (installed: a name list to skip asking), resets what was learned about
+        the old model (the think-flag fallback, the OpenAI tools-refused flag), and, when warm is on,
+        loads the new one in the background (Ollama: after unloading the old one, so both don't fight over
+        graphics memory). Switch between replies, not during one. Never downloads anything.
+
+        Returns {"ok": bool, "model": str, "previous": str, "reason": str, "warming": bool}."""
+        from .models import find_installed, installed_names, valid_name
+
+        name = (name or "").strip()
+        prev = self.model
+        out = {"ok": False, "model": prev, "previous": prev, "reason": "", "warming": False}
+        if not valid_name(name):
+            out["reason"] = "that doesn't look like a model name."
+            return out
+        if installed is None:
+            installed, why = installed_names(self.llm_settings())
+            if installed is None:
+                out["reason"] = f"can't check which models are installed: {why}"
+                return out
+        real = find_installed(name, installed)
+        if real is None:
+            pull = f" To get it: ollama pull {name}" if self.provider == "ollama" else ""
+            out["reason"] = f"{name} isn't installed on the LLM server.{pull}"
+            return out
+        with self._model_lock:
+            self.model = real
+            self._send_think = True        # the new model may take the think flag even if the old didn't
+            self._openai_tools_ok = True   # ...or tools
+            self.last_stats = {}
+        out.update(ok=True, model=real)
+        if real == prev:
+            return out
+        if warm:
+            out["warming"] = True
+            self.warm_state = "warming"
+            old = prev if (unload_previous and self.provider == "ollama") else ""
+            threading.Thread(target=self._switch_in_background, args=(old, real), daemon=True,
+                             name="brain-warmup").start()
+        return out
+
+    def _switch_in_background(self, old: str, new: str) -> None:
+        if old:
+            try:   # keep_alive 0 = let go of it now (it stays downloaded)
+                self._http.post(self._ollama_root() + "/api/generate", json={"model": old, "keep_alive": 0},
+                                timeout=10.0)
+            except Exception:
+                pass
+        try:
+            self.warmup()
+            if self.model == new:
+                self.warm_state = "ready"
+        except Exception as e:
+            if self.model == new:
+                line, _ = explain_error(e, new)
+                self.warm_state = f"failed: {line}"
 
     # ------------------------------------------------------------------ backends
 
