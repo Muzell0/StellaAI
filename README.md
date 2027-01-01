@@ -248,6 +248,21 @@ knowledge:
 
 `config.local.yaml` is gitignored, so your paths (and anything else personal you put there) never get pushed. Any setting from `config.yaml` can be overridden in it. New or edited notes are picked up automatically, no restart needed. The `.obsidian` and `.trash` folders are skipped. On her page, the notes she used show up as orange chips under her answer; click one to open it in Obsidian.
 
+### Meaning search (find notes by what they mean, not just their words)
+
+Keyword search finds a note when you use its words. Meaning search also finds it when you say it differently: "how do I look after my car?" finds your note about rotating tires. It runs fully on your PC through Ollama, and it turns on by itself once Ollama has the small embedding model:
+
+```
+ollama pull nomic-embed-text
+```
+
+Then restart Stella. The boot log says `[boot] notes: meaning search on (nomic-embed-text in Ollama; ...)`, and a moment later `[notes] meaning search ready: 1,234 sections (...)`. Without the model, the boot log has one line telling you the command above, and search is keyword only, just like before. Stella never downloads or installs anything for you.
+
+- **How it ranks:** both searches run, and their rankings are merged (reciprocal rank fusion), so a note that matches your words *and* your meaning comes first.
+- **Fast after the first time:** the index builds in the background (boot never waits), and every section's embedding is cached in `data/embeddings/` (never pushed), keyed by its text and the model. Restarts and edits only embed what's new or changed, including files dropped in the watch folder.
+- **Never in the way:** if Ollama is closed, slow, or answers with junk, that search quietly uses keywords only, and the console says so once.
+- **Settings** (in `config.local.yaml`): `knowledge.semantic` is `auto` (default: on if the model is there), `on` (same, but tells you loudly at boot if the model is missing), or `off`. `knowledge.embed_model` picks the model (default `nomic-embed-text`), and `knowledge.semantic_min_score` (0.5) is how alike a section must be to count.
+
 ### Watch folder (drop files in, she learns them)
 
 Set one folder where you can drop notes and documents, and she picks them up by herself, no restart:
@@ -282,6 +297,7 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `tools.groups` | Which tool groups are on: `timers` (timers, alarms and the clock), `apps`, `system`, `media`. |
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
 | `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
+| `knowledge.semantic` | Meaning search over your notes: `auto` (on if Ollama has `nomic-embed-text`), `on`, or `off`. |
 | `web.port` / `web.open_browser` | Her page's port, and whether it opens on boot. |
 
 **Your own settings go in `config.local.yaml`** (gitignored). It only needs the lines you want to change; everything else comes from `config.yaml`. Start from `config.local.example.yaml`.
@@ -403,6 +419,7 @@ StellaAI/
 │   ├── gpucheck.py         boot warning when other apps hog GPU memory
 │   ├── config.py           loads config.yaml + config.local.yaml
 │   ├── knowledge.py        indexes your notes for search
+│   ├── semantic.py         meaning search for your notes (Ollama embeddings, cached)
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
