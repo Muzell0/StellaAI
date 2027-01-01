@@ -300,11 +300,11 @@ class ChatterboxVoice(_HTTPVoice):
         deadline = time.time() + float(cfg.get("start_timeout", 240))   # first run downloads the model
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError("the Chatterbox voice server crashed on startup (see data/voice_server.log)")
+                raise RuntimeError("the Chatterbox voice server crashed on startup (see voice_server.log in her data folder)")
             if self._alive():
                 return
             time.sleep(0.5)
-        raise RuntimeError("the Chatterbox voice server didn't start in time (see data/voice_server.log)")
+        raise RuntimeError("the Chatterbox voice server didn't start in time (see voice_server.log in her data folder)")
 
     def _request(self, text: str, voice: str | None = None):
         body = {**self.body, "input": text}

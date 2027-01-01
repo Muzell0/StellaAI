@@ -24,7 +24,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 | Voice | Turns text into speech | [Kokoro](https://github.com/hexgrad/kokoro) by default (fast, clean); [Chatterbox](https://github.com/resemble-ai/chatterbox) for a more human voice that can laugh and sigh; ElevenLabs or any OpenAI-style voice server. See [docs/VOICES.md](docs/VOICES.md) |
 | Hands | Does things: timers, alarms, apps, sites, PC stats, media | Tool calling (Ollama, or KoboldCpp / LM Studio when the server takes tools; if it refuses, she carries on without them) + small Python tools in `stella/tools/` |
 | Memory | Remembers your chats and facts about you, searches your notes, saves new ones | A private conversation log and facts file, plus any Obsidian vault or `.md` folders you connect |
-| Her page | See and type to her, timers and alarms, her eyes | A local web page (`http://127.0.0.1:8765`), no extra installs |
+| Her page | See and type to her, timers and alarms, her eyes | A local web page (`http://127.0.0.1:8766`) in her own app window, no extra installs |
 | Tray icon | Runs her in the background: open her page, mute the mic, restart, quit | [pystray](https://github.com/moses-palmer/pystray) (Windows) |
 
 The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
@@ -130,14 +130,14 @@ python main.py
 
 - **Wake her up:** say **"Stella, what time is it?"** in one breath, or just **"Hey Stella"**, wait for the chime, then talk. With clap wake on (below), **clap twice** instead.
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
-- **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
-- **Her chats (like Claude or ChatGPT):** her page keeps separate conversations in a sidebar, grouped Today, Yesterday and Earlier. **New** starts a fresh chat (she forgets the last one until you go back to it), clicking a chat reopens it right where you left off (she remembers its last `llm.history_turns` exchanges), and the pencil and bin icons rename or delete one (delete asks first, on the page). What you say out loud and what you type both land in the open chat, and each new chat names itself from your first message. **Search** (or **Ctrl+K**) looks through every chat and jumps to the message that matched. Her replies show proper formatting (bold, lists, code blocks with a **Copy** button, links), every message has **Copy**, her last reply has **Regenerate** (asks again and replaces it), and **Stop** (or **Esc**) cuts her off mid-reply, the same as talking over her. Restart within `memory.resume_hours` and the chat you had open comes back. On a narrow window or your phone the sidebar slides in from the menu button. Chats are saved in `data/chats` (one file each, never pushed); `memory.chats: false` turns them off and brings back the old single running log. Switching chats while she's still answering waits for her to finish (or press Stop), so a reply always lands in the chat it started in.
+- **Her page:** when she boots, **http://127.0.0.1:8766** opens in her own window (on Windows: Edge's or Chrome's app mode, so no address bar or tabs, and it remembers its size; elsewhere, a browser tab). It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Prefer a normal browser tab? `web.open_as: browser` in `config.local.yaml` (or `--browser` once); `open_as: none` opens nothing on boot, and `--no-browser` skips it once. Don't want the page at all? `python main.py --no-web`.
+- **Her chats (like Claude or ChatGPT):** her page keeps separate conversations in a sidebar, grouped Today, Yesterday and Earlier. **New** starts a fresh chat (she forgets the last one until you go back to it), clicking a chat reopens it right where you left off (she remembers its last `llm.history_turns` exchanges), and the pencil and bin icons rename or delete one (delete asks first, on the page). What you say out loud and what you type both land in the open chat, and each new chat names itself from your first message. **Search** (or **Ctrl+K**) looks through every chat and jumps to the message that matched. Her replies show proper formatting (bold, lists, code blocks with a **Copy** button, links), every message has **Copy**, her last reply has **Regenerate** (asks again and replaces it), and **Stop** (or **Esc**) cuts her off mid-reply, the same as talking over her. Restart within `memory.resume_hours` and the chat you had open comes back. On a narrow window or your phone the sidebar slides in from the menu button. Chats are saved in `chats` in her data folder (one file each, never pushed); `memory.chats: false` turns them off and brings back the old single running log. Switching chats while she's still answering waits for her to finish (or press Stop), so a reply always lands in the chat it started in.
 - **Pick her brain:** the button at the top of her chat shows the model she's using and whether it fits your graphics card (**fits**, **tight** or **too big**). Click it for every chat model Ollama has, with its size and what it can do (an eye: sees pictures; a wrench: uses her tools; a bulb: can think first), and click one to switch. The switch waits until she finishes a reply, the button says **warming up** while the new model loads, and your pick sticks after a restart (unless `llm.model` is set in `config.local.yaml`, which always wins). The list also suggests models worth downloading, each with its exact `ollama pull` command and a **Copy** button: run it yourself in a terminal, then open the list again. She never downloads anything herself. If Ollama isn't running, the list says so.
-- **Attach files:** the paperclip (or drag files onto the chat, or paste a picture) attaches text and code files, Word (.docx), PDF (needs `pip install pypdf`), web pages and pictures (PNG, JPEG, GIF, WebP). They show as chips above the box with their size and a thumbnail; the **x** takes one off before you send. Programs, scripts Windows would run and archives are refused with a plain reason, and so is anything over 20 MB or past 5 files a message (`attachments:` in config.yaml). She reads what's inside, but never runs or opens anything. Pictures need a model that can see: if hers can't, the chip says which installed model can (switch to it in the picker), or which one to pull. The files stay on that message in the chat (pictures show there, anything else downloads when you click it), and **Regenerate** sends them again. Copies are kept in `data/attachments` (never pushed). Voice turns never carry files. Details: [docs/MODELS_AND_FILES.md](docs/MODELS_AND_FILES.md).
+- **Attach files:** the paperclip (or drag files onto the chat, or paste a picture) attaches text and code files, Word (.docx), PDF (needs `pip install pypdf`), web pages and pictures (PNG, JPEG, GIF, WebP). They show as chips above the box with their size and a thumbnail; the **x** takes one off before you send. Programs, scripts Windows would run and archives are refused with a plain reason, and so is anything over 20 MB or past 5 files a message (`attachments:` in config.yaml). She reads what's inside, but never runs or opens anything. Pictures need a model that can see: if hers can't, the chip says which installed model can (switch to it in the picker), or which one to pull. The files stay on that message in the chat (pictures show there, anything else downloads when you click it), and **Regenerate** sends them again. Copies are kept in `attachments` in her data folder (never pushed). Voice turns never carry files. Details: [docs/MODELS_AND_FILES.md](docs/MODELS_AND_FILES.md).
 - **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**, or pick **Quit** on her tray icon. After a long chat, "goodbye" first asks whether to save it to your vault as a note; say yes, or just stay quiet (or say goodbye again) and she signs off. Quit on the tray icon skips the question, and Ctrl+C always quits right away.
 - **Tray icon (Windows):** while she runs, her icon sits by the clock, and hovering over it shows what she's doing (waiting, listening, thinking, talking, muted). Right-click it to:
-  - **Open her page** (double-clicking the icon does this too)
+  - **Open her page**: her own window again (double-clicking the icon does this too)
   - **Mute mic**: she stops listening for her name and can't be talked over, until you click it again. Typing still works, and so does the mic button on her page (that's you asking on purpose). Her page says "Mic muted" meanwhile.
   - **Show console / Hide console**: her console window, so she can run in the background with nothing on the taskbar. To hide it every time she starts, set `tray.hide_console: true`.
   - **Restart**: she signs off and starts fresh (opened from Stella.exe, she checks for updates on the way back up; her page reconnects by itself)
@@ -171,11 +171,11 @@ to the internet. It's off by default.
      phone_token: <the key it printed>
    ```
 
-3. Restart her. The boot lines show the address to open, like `http://your-pc:8765`. If Windows asks whether
+3. Restart her. The boot lines show the address to open, like `http://your-pc:8766`. If Windows asks whether
    Python may use networks, allow it.
 4. Pair the phone once: run `python scripts/phone_token.py --link` and open that link on the phone (send it
    to yourself privately, then delete the message). It signs the phone in and takes the key out of the
-   address bar. After that, just open `http://your-pc:8765` (add it to your home screen).
+   address bar. After that, just open `http://your-pc:8766` (add it to your home screen).
 
 What it does and doesn't allow:
 
@@ -215,7 +215,7 @@ anything live: her replies, your chats and the event stream always come straight
 | "Open YouTube" / "look up RTX 4080 laptop temps" | open websites, Google search |
 | "What's on theverge.com right now?" / "read me the top post on news.ycombinator.com" | read a web page herself (hidden, read-only) |
 | "Look up Kokoro TTS and tell me what it is" / "find reviews of the Xbox Elite controller" | web lookup: she searches, reads the results and answers |
-| "Take a screenshot of github.com/Muzell0" | page screenshot, saved in `data/screenshots` |
+| "Take a screenshot of github.com/Muzell0" | page screenshot, saved in `screenshots` in her data folder |
 | "How's my PC doing?" / "how hot is my GPU?" | PC stats |
 | "Pause the music" / "next song" / "turn it down a bit" | media keys and volume |
 | "Play Blinding Lights" / "put on something chill" / "what's playing?" / "skip this" | Pulsar, your music player (once you turn it on, below) |
@@ -248,9 +248,9 @@ tools:
   pulsar:
     enabled: true
     url: http://127.0.0.1:8765   # host and port from pulsar.toml
-web:
-  port: 8766                     # Pulsar and her page both default to 8765, so move one
 ```
+
+Pulsar keeps port 8765 and her page has its own, 8766, so both run on one PC as they are. (If you ever set them to the same port, the boot log says so.)
 
 The boot log says `[boot] music: connected to Pulsar 0.9.8 ...` (or that it isn't running yet; she'll reach it once it is). Songs play on the Pulsar tab you opened last. Pulsar on another PC with a token set? Put `PULSAR_TOKEN=...` in `.env`, never in a config file.
 
@@ -274,11 +274,11 @@ measures how much of her voice reaches the mic and works it out herself within a
 
 ### Memory
 
-**She remembers your conversations.** Every exchange is written to `data/conversations/` (a readable `.md` transcript per day). That folder is gitignored, so it stays on your computer. She can search it when you bring up something from before, and if you restart her within a few hours (`memory.resume_hours`), she picks up right where you left off.
+**She remembers your conversations.** Every exchange is written to `conversations/` in her data folder (a readable `.md` transcript per day). That folder is gitignored, so it stays on your computer. She can search it when you bring up something from before, and if you restart her within a few hours (`memory.resume_hours`), she picks up right where you left off.
 
-**She remembers facts about you.** Say "remember that I lift on Mondays" and it becomes one line in `data/facts.md`. Everything in that file goes into her prompt, so from then on she just knows it, no searching. Ask "what do you know about me?" to hear the list, or "forget the thing about Mondays" to drop one; if a fact changes ("I lift on Tuesdays now"), she swaps the old one out. It's a plain list, so you can edit it by hand too (she picks up changes on her next reply). It's capped at `memory.max_facts` (40) so it never crowds out the conversation, and like the rest of `data/` it never leaves your computer. Don't want it? `memory.facts: false`.
+**She remembers facts about you.** Say "remember that I lift on Mondays" and it becomes one line in `facts.md` in her data folder. Everything in that file goes into her prompt, so from then on she just knows it, no searching. Ask "what do you know about me?" to hear the list, or "forget the thing about Mondays" to drop one; if a fact changes ("I lift on Tuesdays now"), she swaps the old one out. It's a plain list, so you can edit it by hand too (she picks up changes on her next reply). It's capped at `memory.max_facts` (40) so it never crowds out the conversation, and like the rest of `data/` it never leaves your computer. Don't want it? `memory.facts: false`.
 
-**Alarms survive a restart.** "Wake me at 7:30" saves the alarm to `data/alarms.json`, so it's still set if you restart her. If one came due while she was closed, the boot log tells you she missed it. Alarms (and timers) only go off while Stella is running.
+**Alarms survive a restart.** "Wake me at 7:30" saves the alarm to `alarms.json` in her data folder, so it's still set if you restart her. If one came due while she was closed, the boot log tells you she missed it. Alarms (and timers) only go off while Stella is running.
 
 **She can save things to your vault.** When you say something worth keeping that's bigger than one fact (a decision, a plan, an idea), she can turn it into a tidy note. How much say you get is `memory.vault_saves`:
 
@@ -323,7 +323,7 @@ ollama pull nomic-embed-text
 Then restart Stella. The boot log says `[boot] notes: meaning search on (nomic-embed-text in Ollama; ...)`, and a moment later `[notes] meaning search ready: 1,234 sections (...)`. Without the model, the boot log has one line telling you the command above, and search is keyword only, just like before. Stella never downloads or installs anything for you.
 
 - **How it ranks:** both searches run, and their rankings are merged (reciprocal rank fusion), so a note that matches your words *and* your meaning comes first.
-- **Fast after the first time:** the index builds in the background (boot never waits), and every section's embedding is cached in `data/embeddings/` (never pushed), keyed by its text and the model. Restarts and edits only embed what's new or changed, including files dropped in the watch folder.
+- **Fast after the first time:** the index builds in the background (boot never waits), and every section's embedding is cached in `embeddings/` in her data folder (never pushed), keyed by its text and the model. Restarts and edits only embed what's new or changed, including files dropped in the watch folder.
 - **Never in the way:** if Ollama is closed, slow, or answers with junk, that search quietly uses keywords only, and the console says so once.
 - **Settings** (in `config.local.yaml`): `knowledge.semantic` is `auto` (default: on if the model is there), `on` (same, but tells you loudly at boot if the model is missing), or `off`. `knowledge.embed_model` picks the model (default `nomic-embed-text`), and `knowledge.semantic_min_score` (0.5) is how alike a section must be to count.
 
@@ -340,6 +340,25 @@ knowledge:
 - **How fast:** she checks every `knowledge.watch_seconds` (10). A file counts once it has stopped changing between two checks, so a big copy isn't read half-done. The console says `[notes] learned Lab report.docx`.
 - **Read-only:** she never edits, moves, or deletes anything there, and her own vault saves never go there.
 - Ask "what did I drop in lately?" and she lists the newest files; everything in it is searchable like your notes.
+
+### Where her data lives
+
+Her chats, conversation log, facts, alarms, your model pick (`settings.json`), attached files, the meaning search cache, screenshots and logs all live in **her data folder**:
+
+- **Windows:** `%APPDATA%\Stella` (paste that into File Explorer's address bar). Never in the app folder, so updates, going back a version and uninstalling can't touch it.
+- **Linux and macOS:** the repo's `data/` folder, as before.
+- **Anywhere:** set `STELLA_DATA_DIR` to use another folder (the tests do this).
+
+The first time she starts on Windows after this change, she **copies** the old `data\` folder into `%APPDATA%\Stella` and says so in one boot line. The old folder is left exactly as it was, as a backup: once you've checked everything came over, you can delete it yourself. The copy goes to a temporary folder first and is renamed into place, so a copy that gets cut off (a crash, the PC sleeping) is simply done again next time. If you run two copies of her on one PC (say the installed one and a dev folder), they share this one folder; the first one opened brings its data over, and the other's old folder is left alone (its boot line says so). Your settings files (`config.local.yaml`, `.env`, `prompts/about_me.md`, voice clips) stay where they are.
+
+### Started by a hub (engine mode)
+
+Stella works on her own, exactly as above. She also follows a small standard so a hub app on this PC can install, start, check and stop her; she never looks for one, waits for one or reads its files. It's all in `module.json` and `stella/standard.py`:
+
+- `python main.py --engine` starts her with no window and no console input (her page, the mic and the tray icon still work). What she prints also goes to `logs\stella.log` in her data folder. `--no-update` tells `launch.py` not to pull new code first (she still updates the usual way when you open her yourself).
+- `GET http://127.0.0.1:8766/api/ping` answers at once: `{"app": "stella", "version": "...", "mode": "engine" | "window" | "browser", "busy": false}`. `busy` is true while she's replying, talking or saving.
+- `POST /api/quit` closes her cleanly (saving everything, no spoken goodbye), but only from this PC and only with the key from the `STELLA_ENGINE_TOKEN` environment variable in the `X-Stella-Engine` header. Without that variable it always answers 403. The key is never logged or passed on to anything she starts.
+- Opening her (Stella.exe, the Start menu) while a copy is already running shows that copy instead of starting a second one.
 
 ## Configuration
 
@@ -365,8 +384,9 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
 | `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
 | `knowledge.semantic` | Meaning search over your notes: `auto` (on if Ollama has `nomic-embed-text`), `on`, or `off`. |
-| `web.port` / `web.open_browser` | Her page's port, and whether it opens on boot. |
-| `memory.chats` | Separate chats on her page (sidebar, search, rename, delete), saved in `data/chats`. On by default. |
+| `web.port` | Her page's port: 8766 (Pulsar keeps 8765). Set it in `config.local.yaml` to move her. |
+| `web.open_as` | How her page opens on boot: `window` (her own app window, the Windows default), `browser` (a tab, the default elsewhere) or `none`. `--window`, `--browser` and `--no-browser` pick once. |
+| `memory.chats` | Separate chats on her page (sidebar, search, rename, delete), saved in `chats` in her data folder. On by default. |
 | `tray.enabled` | Her icon by the clock: `auto` (on for Windows, off elsewhere), `true` or `false`. `--no-tray` skips it for one run. |
 | `tray.hide_console` | `true` hides her console window once the icon is up (the icon's menu brings it back). Off by default. |
 
@@ -464,7 +484,8 @@ Check the timing line after each reply. If `first word` is big, the LLM is the b
 ```
 StellaAI/
 ├── main.py                 boot: loads everything, then runs the mode you picked
-├── launch.py               what Stella.exe runs: update from GitHub, then main.py
+├── launch.py               what Stella.exe runs: update from GitHub, then main.py (--no-update skips it)
+├── module.json             how a hub app on this PC installs, starts, checks and stops her (the app standard)
 ├── updater.py              self-update for installed copies (only ever a clean copy of main)
 ├── Stella.exe              tiny launcher for installed copies (source in launcher/)
 ├── installer/              Stella-Setup.exe: Inno Setup script, its steps, build and test scripts
@@ -500,13 +521,17 @@ StellaAI/
 │   ├── knowledge.py        indexes your notes for search
 │   ├── semantic.py         meaning search for your notes (Ollama embeddings, cached)
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
-│   ├── chats.py            her page's chats: one file each in data/chats, the open chat and her memory of it
+│   ├── chats.py            her page's chats: one file each in chats/, the open chat and her memory of it
 │   ├── web.py              her page: local server + live event stream (+ phone access over Tailscale)
 │   ├── web/index.html      the page itself
 │   ├── web/markdown.js     safe markdown for her replies (escapes everything first, web links only)
 │   ├── web/manifest.webmanifest, web/sw.js, web/icons/   the installable phone app (home screen icon)
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
 │   ├── tray.py             the icon by the clock: her page, mute, console, restart, quit
+│   ├── appwindow.py        her page in its own window (Edge or Chrome app mode), or a browser tab
+│   ├── paths.py            where her data lives (%APPDATA%\Stella on Windows) and the one-time copy there
+│   ├── standard.py         the app standard: --engine, /api/ping, /api/quit, port 8766
+│   ├── busy.py             "she's saving right now", for her ping
 │   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
 ├── voices/                 voice clips for Chatterbox to clone (WAVs gitignored)
 ├── scripts/
@@ -527,7 +552,7 @@ StellaAI/
 
 - **Never commit models.** They go in `models/` (gitignored) or wherever Ollama keeps them. The one exception is the tiny wake word model, `models/hey_*.onnx`.
 - **Never commit secrets.** API keys go in `.env` (gitignored). Copy `.env.example` to start.
-- **Never commit personal data.** Memory files, logs, and recordings go in `data/`, `logs/`, `recordings/` (all gitignored). Personal settings and note folders go in `config.local.yaml` (gitignored).
+- **Never commit personal data.** Memory files, logs, and recordings go in her data folder (`%APPDATA%\Stella` on Windows; `data/` elsewhere), `logs/`, `recordings/` (all outside git or gitignored). Personal settings and note folders go in `config.local.yaml` (gitignored).
 
 ## License
 

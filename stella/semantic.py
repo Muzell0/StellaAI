@@ -12,7 +12,7 @@ auto uses it only if Ollama already has the model (checked once at boot; nothing
 installed for you). To turn it on: ollama pull nomic-embed-text, then restart Stella.
 
 How it works: every section of every note gets turned into a list of numbers (an embedding) once,
-and those are cached in data/embeddings/ keyed by the section's text and the model, so a restart or
+and those are cached in embeddings/ in her data folder, keyed by the section's text and the model, so a restart or
 an edit only embeds what's new or changed. The index builds in a background thread, so boot is never
 slower; until it's ready, search is keyword only. At search time the question gets embedded too, and
 the sections closest in meaning are merged with the keyword hits (reciprocal rank fusion). If Ollama
@@ -154,7 +154,7 @@ class OllamaEmbedder:
 # ---------------------------------------------------------------------- the on-disk cache
 
 class EmbeddingCache:
-    """Embeddings by section fingerprint, for one model, in data/embeddings/<model>.npy + .json.
+    """Embeddings by section fingerprint, for one model, in <data folder>/embeddings/<model>.npy + .json.
 
     The fingerprint is a hash of exactly the text that was embedded (and the model is in the file
     name and checked on load), so an edited section gets a new fingerprint and is embedded again,

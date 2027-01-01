@@ -1,5 +1,5 @@
 """Memory tools: search past conversations, save things to his vault (her folder only), and
-remember short facts about him (data/facts.md, which goes into her prompt).
+remember short facts about him (facts.md in her data folder, which goes into her prompt).
 
 Which of these the LLM sees depends on memory.vault_saves (ask / auto / off). In "ask" mode the
 save only happens after he actually says yes: the check is here in code, not just in the prompt.

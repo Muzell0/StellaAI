@@ -2,10 +2,10 @@
 
 Two parts:
 
-1. Conversation log (always on, private). Every exchange is written to data/conversations/:
+1. Conversation log (always on, private). Every exchange is written to conversations/ in her data folder:
    - YYYY-MM-DD.md     readable transcripts she can search later ("what did I say about the NAS?")
    - YYYY-MM-DD.jsonl  the same turns, so a restart within a few hours picks up where you left off
-   data/ is gitignored: this never leaves your computer.
+   Her data folder (stella/paths.py) is never in git: this never leaves your computer.
 
 2. Vault saves (optional). She can turn something worth keeping into a new note in your vault.
    She only ever CREATES notes, and only inside her own folder (Stella/ by default). She never
@@ -15,9 +15,9 @@ Two parts:
    - off:  she never writes to your vault
 
 3. Facts about you (optional, on by default). "Remember that I lift on Mondays" becomes one line in
-   data/facts.md, and every line there goes into her prompt, so she just knows it from then on.
+   facts.md, and every line there goes into her prompt, so she just knows it from then on.
    It's a plain list you can edit by hand. Capped (memory.max_facts) so it never crowds out the
-   conversation. Like everything in data/, it never leaves your computer.
+   conversation. Like everything in her data folder, it never leaves your computer.
 """
 
 from __future__ import annotations
@@ -249,14 +249,14 @@ def clean_fact(text: str) -> str:
 
 
 class FactStore:
-    """Short facts about him, one per line in a markdown file (data/facts.md).
+    """Short facts about him, one per line in a markdown file (facts.md in her data folder).
 
     The file is the source of truth: she re-reads it whenever it changes, so editing it by hand
     works, even while she's running."""
 
     HEADER = ("# What Stella remembers about you\n\n"
               "One fact per line, each starting with \"- \". Edit or delete lines any time; she picks up\n"
-              "changes on her next reply. This file stays on your computer (data/ is never pushed).\n\n")
+              "changes on her next reply. This file stays on your computer (her data folder is never pushed).\n\n")
 
     def __init__(self, path: Path, max_facts: int = 40) -> None:
         self.path = Path(path)

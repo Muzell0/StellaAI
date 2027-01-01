@@ -66,7 +66,7 @@ class ToolContext:
     memory: Optional[Any] = None      # stella.memory.Memory: past conversations + vault saves
     last_user_text: str = ""          # what he just said (the vault-save "yes" check reads this)
     turn: int = 0                     # counts his messages
-    data_dir: Optional[Path] = None   # where tools keep small private files (data/, gitignored). None = nothing saved
+    data_dir: Optional[Path] = None   # where tools keep small private files (her data folder, stella/paths.py). None = nothing saved
 
 
 class ToolBox:

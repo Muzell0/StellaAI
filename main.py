@@ -261,7 +261,7 @@ def main() -> int:
     if set(speaker.tags) != set(planned_tags(cfg["tts"])):   # fell back to a voice that can't laugh
         brain.extra_prompt = voice_prompt(speaker.tags)
 
-    # ---- web page: see her, type to her, tap to talk (http://127.0.0.1:8765)
+    # ---- web page: see her, type to her, tap to talk (http://127.0.0.1:8766)
     inbox: queue.Queue = queue.Queue()
     bus, web = None, None
     traycfg = cfg.get("tray", {}) or {}

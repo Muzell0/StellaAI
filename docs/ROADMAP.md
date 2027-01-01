@@ -43,7 +43,7 @@
 - [x] Conversation log she can search, and resuming after a restart
 - [x] Save notes to the vault (ask / auto / off), only ever new notes in her own folder
 - [x] How she talks: character bible (prompts/stella_examples.md), assistant-speak scrubbing, repetition notes, time-aware greetings, numbers spoken naturally, real laughs/sighs with Chatterbox Turbo
-- [x] Long-term memory file of facts about the user (remember / forget / list, data/facts.md, capped, in her prompt)
+- [x] Long-term memory file of facts about the user (remember / forget / list, facts.md, capped, in her prompt)
 - [x] Search and read personal notes (any number of Obsidian vaults or .md folders, read-only, BM25, live refresh)
 - [x] Semantic search over notes (embeddings) on top of keyword search (local Ollama nomic-embed-text, auto/on/off, cached, background index, falls back to keywords)
 - [x] End-of-session summaries: ask her to recap or save tonight's chat as a note (a break over memory.session_gap_hours starts a new sitting)
@@ -61,7 +61,7 @@
 - [ ] Pick and record Stella's final voice
 
 ## Phase 6: Her own chat app
-- [x] Many chats, like Claude or ChatGPT: a sidebar grouped Today / Yesterday / Earlier, new, rename, delete (confirmed on the page), switch; each chat is its own file in data/chats (atomic writes, damaged files skipped)
+- [x] Many chats, like Claude or ChatGPT: a sidebar grouped Today / Yesterday / Earlier, new, rename, delete (confirmed on the page), switch; each chat is its own file in chats/ in her data folder (atomic writes, damaged files skipped)
 - [x] Switching swaps her memory to that chat (its last llm.history_turns exchanges); switches wait for her to finish a reply, so nothing gets mixed up; the last chat reopens after a restart within memory.resume_hours
 - [x] Chats name themselves from your first message (no extra brain call); rename overrides
 - [x] Search across every chat, jumping to the message that matched
@@ -71,4 +71,5 @@
 - [x] Model picker (switch her brain from the page): installed models with fit badges and what each can do, pull commands to copy, switches wait for her to finish a reply, warming up shown, the pick sticks
 - [x] File attachments (drop a file or picture into a chat): paperclip, drag and drop and paste, chips before sending, hard limits on her PC, files kept on the message and sent again by Regenerate
 - [x] Installable phone app (PWA: home screen icon, full screen): manifest, icons, iOS tags, safe-area padding, a shell-only service worker
-- [ ] Desktop app window (her page in its own window instead of a browser tab)
+- [x] Desktop app window (her page in its own window instead of a browser tab): Edge or Chrome app mode with her own profile, remembers its size, the default on Windows (web.open_as), the tray icon opens it too, and opening her again shows the running copy
+- [x] App standard (so a hub can run her): port 8766 (Pulsar keeps 8765), --engine and --no-update, GET /api/ping and key-protected POST /api/quit, data in %APPDATA%\Stella (copied once from data/, the old folder kept), module.json
