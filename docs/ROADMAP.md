@@ -52,7 +52,7 @@
 
 ## Phase 5: The flex
 - [x] Her web page: live chat, type or tap to talk, tool and note chips, timers, wake word meter, and her text-drawn eye (blinks, darting looks, pupil follows voice, pull-back intro) plus ASCII and space black hole themes
-- [ ] Phone access over Tailscale
+- [x] Phone access over Tailscale: her page on your phone (type to her, read her replies), off by default, Tailscale devices only, paired once with a key
 - [ ] Hub device: a screen + mic + speaker satellite (Pi 5 or similar) running her page and mic, with the brain and voice staying on the PC. A mic array with built-in echo cancelling and beamforming (ReSpeaker-style or a USB speakerphone) makes barge-in on speakers as clean as headphones
 - [x] Clap detection (Iron Man 2 style): clap twice to wake her, opt-in (`wake.clap`), rejects single and triple claps, talking, typing and music beats, never listens while she talks
 - [ ] Smart home control (Home Assistant / smart plugs)

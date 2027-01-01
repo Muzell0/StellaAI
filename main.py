@@ -216,10 +216,22 @@ def main() -> int:
                     "model": cfg["llm"].get("model"), "theme": webcfg.get("theme", "eye"),
                     "voice": speaker.engine_name}
 
-        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns)
+        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns, log=print)
         try:
             web.start()
             print(f"[boot] web page: {web.url}")
+            if web.phone_error:
+                print(f"[boot] phone access: off ({web.phone_error})")
+            elif web.phone_on:
+                from stella.web import phone_addresses
+                urls = phone_addresses(web.port)
+                print("[boot] phone access: on (this PC, plus your Tailscale devices with the key; nothing else)")
+                if urls:
+                    print(f"[boot]   on your phone, with Tailscale on, open {' or '.join(urls[:2])}")
+                else:
+                    print(f"[boot]   on your phone, with Tailscale on, open http://<your PC's Tailscale name>:{web.port}"
+                          " (the Tailscale app shows the name)")
+                print("[boot]   new phone? pair it once with the link from: python scripts/phone_token.py --link")
         except OSError as e:
             print(f"[boot] web page couldn't start on port {web.port} ({e}). Change web.port in config.local.yaml.")
             bus, web = None, None

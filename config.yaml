@@ -183,6 +183,10 @@ web:
   port: 8765
   open_browser: true              # open the page automatically when Stella boots
   theme: eye                      # eye, ascii (black hole in text) or space. Press T on the page to switch.
+  phone_access: false             # open her page on your phone over Tailscale (type to her, read her replies).
+                                  # On: this PC still needs no key; Tailscale devices need the key; everything else is refused.
+  phone_token: ""                 # required for phone_access. Make one: python scripts/phone_token.py, put it in
+                                  # config.local.yaml (or STELLA_PHONE_TOKEN in .env). Never commit it.
 
 remote:                           # keychain remote (ESP32 button): wake / hold-to-talk / stop. See hardware/esp32_remote/
   enabled: false                  # off by default
