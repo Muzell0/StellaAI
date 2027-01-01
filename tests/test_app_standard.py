@@ -315,7 +315,10 @@ def test_log_file_keeps_the_last_run(tmp_path, monkeypatch):
     first = standard.log_to_file(tmp_path)
     print("first run")
     sys.stdout.flush()
+    done = sys.stdout.streams[-1]
     monkeypatch.setattr(sys, "stdout", sys.__stdout__)
+    monkeypatch.setattr(sys, "stderr", sys.__stderr__)
+    done.close()  # the first run is over: Windows won't rename a file that's still open
     second = standard.log_to_file(tmp_path)
     print("second run")
     sys.stdout.flush()

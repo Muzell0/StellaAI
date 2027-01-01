@@ -34,6 +34,14 @@ function Find-Ollama {
     foreach ($p in @("$env:LOCALAPPDATA\Programs\Ollama\ollama.exe", "$env:ProgramFiles\Ollama\ollama.exe")) { if (Test-Path $p) { return $p } }
     return $null
 }
+function Find-Nvidia {
+    # The setup is a 32-bit program, and Windows shows those a different System32, without nvidia-smi in it.
+    # Sysnative is the real one.
+    $n = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    if ($n) { return $n.Source }
+    foreach ($p in @("$env:windir\Sysnative\nvidia-smi.exe", "$env:windir\System32\nvidia-smi.exe")) { if (Test-Path $p) { return $p } }
+    return $null
+}
 
 switch ($Step) {
     "git" {
@@ -110,10 +118,21 @@ switch ($Step) {
         $venv = Join-Path $Dest ".venv\Scripts\python.exe"
         Run $venv @("-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--upgrade", "pip") | Out-Null
         # PyTorch before everything else (see the README): the CUDA build on an Nvidia PC, the normal one otherwise.
+        $nvidia = Find-Nvidia
         & $venv -c "import torch" 2>$null
-        if ($LASTEXITCODE -ne 0) {
+        $missing = $LASTEXITCODE -ne 0
+        if (-not $missing -and $nvidia) {
+            # Setups before this one could put the slow build on an Nvidia PC: running the setup again swaps it.
+            & $venv -c "import sys, torch; sys.exit(0 if torch.version.cuda else 1)" 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                Say "This PyTorch can't use the Nvidia GPU: swapping it"
+                Run $venv @("-m", "pip", "uninstall", "--yes", "--quiet", "torch") | Out-Null
+                $missing = $true
+            }
+        }
+        if ($missing) {
             $torch = @("-m", "pip", "install", "--disable-pip-version-check", "--quiet", "torch")
-            if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+            if ($nvidia) {
                 Say "Nvidia GPU found: installing PyTorch with CUDA (about 3 GB)"
                 $torch += @("--index-url", "https://download.pytorch.org/whl/cu128")
             } else { Say "No Nvidia GPU found: installing the normal PyTorch (Stella will be slower)" }
