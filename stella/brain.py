@@ -295,6 +295,21 @@ class Brain:
         for _ in self._stream(messages, max_tokens=1):
             pass
 
+    def complete(self, system: str, text: str, max_tokens: int | None = None) -> str:
+        """One quick job on the side (like writing up tonight's chat as a note): a fresh conversation with
+        no tools, no history and no personality prompt. Nothing here goes into her memory of the chat."""
+        if self.disable_thinking:
+            system += "\n/no_think"
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
+        if self.provider == "ollama":
+            stream = self._stream_ollama(messages, max_tokens, use_tools=False)
+        else:
+            stream = self._stream_openai(messages, max_tokens)
+        think = ThinkFilter()
+        out = [think.feed(piece) for piece in stream]
+        out.append(think.flush())
+        return "".join(out).strip()
+
     def reset(self) -> None:
         self.history.clear()
 

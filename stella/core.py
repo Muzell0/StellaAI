@@ -126,6 +126,7 @@ class Stella:
         self._responding = False
         self._turn_user = ""
         self.cut_info: dict | None = None    # set when he cut her off, until the main loop deals with it
+        self.farewell = None                 # stella.goodbye.Farewell: the "save tonight's chat?" offer (set by main)
         # Little sounds. The voice modes (hands-free, push-to-talk) switch ui_sounds on; --text never does.
         wcfg = cfg.get("wake", {}) or {}
         self.ui_sounds = False
@@ -214,19 +215,31 @@ class Stella:
         self.speaker.chime("ding")      # a bell first, so a timer or alarm doesn't just start talking
         self.speaker.say(text)
 
-    def shutdown_line(self) -> None:
-        user = str(self.cfg["assistant"].get("user_name", "") or "")
-        line = pick_sign_off(user, time.localtime().tm_hour)
-        self.last_sign_off = line
+    def say_line(self, line: str, state: str = "speaking") -> None:
+        """Say one fixed line (not from the brain) and wait until she's done saying it."""
         print(f"{CYAN}{self.name}:{RESET} {line}")
         self.bus.emit("reply", text=line, tools=[])
-        self.state("offline")
+        self.state(state)
         if getattr(self.speaker, "bundle_chars", 0):
             self.speaker.say(line)          # slower voices: one chunk, so there's no gap between sentences
         else:
             for sentence in re.split(r"(?<=[.!?])\s+", line):   # Kokoro: one at a time, so she pauses naturally
                 self.speaker.say(sentence)
         self.speaker.wait()
+
+    def shutdown_line(self) -> None:
+        user = str(self.cfg["assistant"].get("user_name", "") or "")
+        line = pick_sign_off(user, time.localtime().tm_hour)
+        self.last_sign_off = line
+        self.say_line(line, state="offline")
+
+    def sign_off(self, ask=None) -> None:
+        """He said goodbye. After a long chat she may offer to save it as a note first (stella/goodbye.py;
+        `ask(seconds)` gets his answer, or None). Then the usual sign-off. Ctrl+C skips all of it."""
+        offer = getattr(self, "farewell", None)
+        if offer is not None and ask is not None:
+            offer.run(self, ask)            # never raises (except Ctrl+C): shutting down always wins
+        self.shutdown_line()
 
     COPY_NUDGE = ("You just started to repeat one of your earlier replies word for word. Don't. "
                   "Answer what he just said, and nothing you've said before.")

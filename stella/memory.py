@@ -181,6 +181,21 @@ class VaultWriter:
         self._add_to_hub(path.stem)
         return path
 
+    def saved_since(self, start: float) -> bool:
+        """Has she saved a note in her folder since `start` (a timestamp)? Looks at the files, so it
+        still knows after a restart. Her hub note doesn't count (it changes with every save)."""
+        try:
+            notes = [p for p in self.dir.glob("*.md") if p.stem != self.hub_name]
+        except OSError:
+            return False
+        for p in notes:
+            try:
+                if p.stat().st_mtime >= start:
+                    return True
+            except OSError:
+                continue
+        return False
+
     def _add_to_hub(self, stem: str) -> None:
         hub = self.dir / f"{self.hub_name}.md"
         if not hub.exists():
@@ -359,6 +374,16 @@ class Memory:
             self.mode = "off"
         self.pending: tuple[str, str, list] | None = None   # ask mode: the note waiting for a yes
         self.pending_turn = -99                               # ...valid only for his very next message
+        self.saved_at: list[float] = []                       # when she saved notes while running
+
+    def note_saved(self, when: float | None = None) -> None:
+        self.saved_at.append(time.time() if when is None else when)
+
+    def saved_since(self, start: float) -> bool:
+        """Did anything get saved to the vault since `start`? (This run, or a note file that new.)"""
+        if any(t >= start for t in self.saved_at):
+            return True
+        return self.writer is not None and self.writer.saved_since(start)
 
     def hidden_tools(self) -> set[str]:
         hide = set()

@@ -24,6 +24,31 @@ def read_stdin(events: queue.Queue) -> None:
     threading.Thread(target=pump, daemon=True).start()
 
 
+def typed_answer(st: Stella, events: queue.Queue):
+    """For --text: waits up to `seconds` for his next typed line (terminal or web page), or None."""
+    def ask(seconds: float) -> str | None:
+        st.state("ready")
+        print("You: ", end="", flush=True)
+        deadline = time.monotonic() + seconds
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                print()
+                return None
+            try:
+                kind, payload = events.get(timeout=min(0.25, left))   # short waits keep Ctrl+C working
+            except queue.Empty:
+                continue
+            if kind == "eof":
+                print()
+                return None
+            if kind in ("typed", "web") and payload:
+                if kind == "web":
+                    print(payload)
+                return payload
+    return ask
+
+
 def run_text(st: Stella, events: queue.Queue | None = None) -> None:
     """Type in the terminal or on the web page. Both land in one queue, handled in order."""
     events = events if events is not None else queue.Queue()
@@ -52,7 +77,7 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
                 if kind == "web":
                     print(payload)
                 if is_exit(payload, st.name):
-                    st.shutdown_line()
+                    st.sign_off(typed_answer(st, events))
                     return
                 st.respond(payload, time.perf_counter(), via="typed")
             else:
@@ -99,9 +124,49 @@ def run_push_to_talk(st: Stella, stt) -> None:
             print()
             return
         if is_exit(user_text, st.name):
-            st.shutdown_line()
+            try:
+                st.sign_off(ptt_answer(mic, stt))
+            except KeyboardInterrupt:
+                print()
             return
         st.respond(user_text, t_heard)
+
+
+def ptt_answer(mic, stt):
+    """For --ptt: his answer the usual way (Enter then talk, or type it), or None if he doesn't start
+    within `seconds`. input() can't time out, so it runs on a helper thread."""
+    def ask(seconds: float) -> str | None:
+        started, box = threading.Event(), queue.Queue()
+
+        def one_turn() -> None:
+            try:
+                typed = input(f"[Enter] to talk, or type your answer ({seconds:g}s): ").strip()
+                started.set()
+                if typed:
+                    box.put(typed)
+                    return
+                print("  listening...")
+                audio = mic.record_utterance()
+                text = stt.transcribe(audio) if audio is not None else ""
+                if text:
+                    print(f"You: {text}")
+                box.put(text or None)
+            except Exception:       # EOF, a mic error...: no answer
+                box.put(None)
+
+        threading.Thread(target=one_turn, daemon=True, name="goodbye-answer").start()
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                return box.get(timeout=0.25)      # short waits keep Ctrl+C working on Windows
+            except queue.Empty:
+                pass
+            if not started.is_set() and time.monotonic() > deadline:
+                print()
+                return None
+            if time.monotonic() > deadline + 60:  # talking, but Whisper never came back
+                return None
+    return ask
 
 
 def setup_wake(cfg: dict, forced: str | None):
@@ -228,12 +293,69 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         listener.capture(timeout=seconds)
         st.state("listening", seconds=seconds)
 
+    def answer(seconds: float) -> str | None:
+        """After "goodbye": listen for his answer to her one question, like a follow-up (spoken or
+        typed). None if he doesn't say anything."""
+        listen(seconds)
+        status(f"(listening for your answer for {seconds:g}s...)")
+        deadline = time.monotonic() + seconds + 60     # in case the mic never reports back
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    kind, payload = events.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                if kind == "eof":
+                    return None
+                if kind in ("typed", "web"):
+                    if not payload:
+                        continue
+                    if kind == "web":
+                        print(f"You (web): {payload}")
+                    return payload
+                if kind == "early":
+                    if hasattr(ears, "start"):
+                        ears.start(payload)
+                    continue
+                if kind == "timeout":
+                    if hasattr(ears, "clear"):
+                        ears.clear()
+                    return None
+                if kind == "listen":           # the page's mic button: tap again to send now
+                    if getattr(listener, "finish", None):
+                        listener.finish()
+                    continue
+                if kind == "remote":           # the keychain remote works for answering too
+                    if payload == "stop":
+                        return None
+                    if payload == "release":
+                        if getattr(listener, "finish", None):
+                            listener.finish()
+                        continue
+                    if payload == "talk" and hasattr(listener, "hold"):
+                        listener.hold(True)
+                    listen(seconds)
+                    continue
+                if kind in ("command", "segment"):
+                    text = ears.transcribe(payload)
+                    rest = matcher.match(text) if text else None
+                    if rest:                   # "Stella, yes" -> "yes"
+                        text = rest
+                    if text:
+                        print(f"You: {text}")
+                    return text or None
+                # anything else (a timer going off, the wake meter): she's on her way out
+            return None
+        finally:
+            listener.pause()                   # she doesn't hear her own next line
+            unhold()
+
     def handle(text: str, t_heard: float, via: str = "voice") -> bool:
         """Returns False when it's time to shut down."""
         listener.pause()
         unhold()
         if is_exit(text, st.name):
-            st.shutdown_line()
+            st.sign_off(answer)
             return False
         if barge:
             listener.speaking()      # he can cut in from here on

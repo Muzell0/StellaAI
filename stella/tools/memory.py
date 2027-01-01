@@ -114,6 +114,8 @@ def _do_save(mem, title, content, tags) -> str:
     except Exception as e:  # disk full, permissions, a weird path...
         return f"error: couldn't save the note ({e})"
     mem.pending = None
+    if hasattr(mem, "note_saved"):
+        mem.note_saved()
     return (f"Saved as \"{mem.writer.folder_name}/{path.stem}\". Tell him in a few words, talking to him "
             "(\"saved it to your vault\"), not about him.")
 

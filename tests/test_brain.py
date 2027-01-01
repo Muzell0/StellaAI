@@ -129,3 +129,21 @@ def test_missing_about_file_is_fine(server, tmp_path):
     brain = Brain({"base_url": server + "/v1", "provider": "ollama"},
                   {"name": "Stella", "user_name": "Sam", "about_file": str(tmp_path / "nope.md")})
     assert "What you know about" not in brain._system_prompt()
+
+
+def test_complete_is_a_side_job(server):
+    """Writing up a note: no tools, no history, no personality prompt, and <think> still stripped."""
+    from stella.tools import ToolBox
+    REQUESTS.clear()
+    brain = Brain({"base_url": server + "/v1", "provider": "ollama"}, {"name": "Stella", "user_name": "Sam"},
+                  tools=ToolBox({}))
+    assert brain.tools is not None
+    assert brain.complete("You write notes.", "the chat log", max_tokens=700) == "Four."
+    body = REQUESTS[-1]
+    assert "tools" not in body
+    assert body["options"]["num_predict"] == 700
+    assert body["messages"][0]["content"].startswith("You write notes.")
+    assert body["messages"][1] == {"role": "user", "content": "the chat log"}
+    assert brain.history == []
+    list(brain.stream_reply("hi"))
+    assert "tools" in REQUESTS[-1]           # normal replies still get her tools

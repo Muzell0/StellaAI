@@ -38,6 +38,7 @@ except ModuleNotFoundError:
 from stella.brain import Brain
 from stella.config import ROOT, ConfigError, load_config
 from stella.core import CYAN, RESET, Stella, status, voice_prompt
+from stella.goodbye import Farewell
 from stella.knowledge import FolderWatcher, KnowledgeBase, watch_settings
 from stella.memory import ConversationLog, FactStore, Memory, VaultWriter
 from stella.modes import run_hands_free, run_push_to_talk, run_text
@@ -225,6 +226,7 @@ def main() -> int:
         watcher.start()
 
     st = Stella(cfg, brain, speaker, bus=bus, log=log)
+    st.farewell = Farewell.from_config(cfg, memory, brain)   # "save tonight's chat?" when he says goodbye
     toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
     if bus is not None:
         LevelMeter(bus, read_in=lambda: float(getattr(st.mic, "level", 0.0)),

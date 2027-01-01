@@ -47,7 +47,7 @@
 - [x] Search and read personal notes (any number of Obsidian vaults or .md folders, read-only, BM25, live refresh)
 - [ ] Semantic search over notes (embeddings) on top of keyword search
 - [x] End-of-session summaries: ask her to recap or save tonight's chat as a note (a break over memory.session_gap_hours starts a new sitting)
-- [ ] She offers the summary herself when you say goodbye after a long chat
+- [x] She offers the summary herself when you say goodbye after a long chat (memory.goodbye_offer_turns, 6 by default; auto mode just saves it)
 - [ ] Tune the personality prompt; maybe fine-tune a model on Stella's style
 
 ## Phase 5: The flex
