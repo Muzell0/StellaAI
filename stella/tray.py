@@ -1,7 +1,7 @@
 """Stella's icon by the clock (the system tray), so she can run in the background.
 
 Right-click the icon:
-    Open her page          her page in your browser (double-clicking the icon does this too)
+    Open her page          her own app window (or a browser tab, with web.open_as: browser); double-clicking the icon does this too
     Mute mic               she stops listening for her name (typing still works). Click again to unmute
     Show / Hide console    her console window (Windows only)
     Restart                she signs off and starts fresh
