@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-SECTIONS = ("assistant", "llm", "stt", "audio", "tts", "wake", "vad", "tools", "knowledge", "web", "tray", "remote", "debug")
+SECTIONS = ("assistant", "llm", "stt", "audio", "tts", "wake", "vad", "tools", "knowledge", "web", "tray", "remote", "debug", "attachments")
 
 
 def _merge(base: dict, override: dict) -> dict:
@@ -55,6 +55,25 @@ def _read(path: Path) -> dict:
     if not isinstance(data, dict):
         raise ConfigError(f"{path.name} should be a list of settings like 'tts:' and 'llm:', but it isn't.")
     return data
+
+
+def local_path_for(path: str | Path | None = None, local: str | Path | None = None) -> Path:
+    """Where config.local.yaml is for a given config file (the same rule load_config uses)."""
+    cfg_path = Path(path) if path else ROOT / "config.yaml"
+    if not cfg_path.is_absolute():
+        cfg_path = ROOT / cfg_path
+    local_path = Path(local) if local else cfg_path.with_name("config.local.yaml")
+    return local_path if local_path.is_absolute() else ROOT / local_path
+
+
+def read_local(path: str | Path | None = None, local: str | Path | None = None) -> dict:
+    """Only what config.local.yaml itself says ({} if there's none or it can't be read). Used to tell a
+    setting he wrote by hand from a default, like llm.model (stella/models.py). Never writes anything."""
+    try:
+        p = local_path_for(path, local)
+        return _read(p) if p.exists() else {}
+    except (ConfigError, OSError):
+        return {}
 
 
 def load_config(path: str | Path | None = None, local: str | Path | None = None) -> dict[str, Any]:

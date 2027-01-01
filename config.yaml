@@ -25,6 +25,11 @@ llm:
   num_ctx: 8192                # how much conversation she can hold at once (her prompt alone is ~3.4k). Uses GPU memory.
   style_notes: true            # per-reply nudges when she overuses a nickname, opener, catchphrase, or topic
   keep_alive: 30m              # how long Ollama keeps the model in VRAM after the last message (-1 = forever)
+  vram_reserve_mb: 2500        # model picker: graphics memory kept free for her ears, voice and the conversation
+                               #   when it judges whether a model fits (fits / tight / too big)
+  # Picking a model on her page saves it in her data folder (settings.json) and it sticks after a restart.
+  # Which one she boots with: llm.model in config.local.yaml if you set it there, else your pick on the
+  # page, else llm.model above. See docs/MODELS_AND_FILES.md
 
 stt:
   # tiny.en / base.en / small.en / medium.en / distil-large-v3 / large-v3
@@ -177,6 +182,12 @@ memory:
   facts: true                     # "remember that I lift on Mondays": short facts about you in data/facts.md (never pushed),
                                   # added to her prompt so she just knows them. Edit that file by hand any time.
   max_facts: 40                   # cap, so they never crowd out the conversation (~1,000 tokens at most)
+
+attachments:                      # files you attach to a message on her page. She only reads them, never runs them
+  max_file_mb: 20                 # biggest file she takes
+  max_files: 5                    # most files in one message
+  max_chars: 24000                # text she reads from one file (the rest is cut, and she's told it was cut)
+  save: true                      # keep a copy in her data folder (attachments/) so the chat can show it later
 
 web:
   enabled: true                   # Stella's page in your browser (hands-free mode)
