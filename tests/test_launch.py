@@ -15,7 +15,8 @@ def _fake_run(monkeypatch, changed=False, deps=True, codes=(0,)):
     codes = list(codes)
     monkeypatch.setattr(updater, "update", lambda log=print: calls.append("update") or changed)
     monkeypatch.setattr(updater, "deps_ok", lambda: deps)
-    monkeypatch.setattr(updater, "install_deps", lambda visible=True: calls.append("deps") or True)
+    monkeypatch.setattr(updater, "install_deps", lambda visible=True, hidden=False: calls.append("deps") or True)
+    monkeypatch.setattr(launch, "already_running", lambda: False)
     monkeypatch.setattr(launch.subprocess, "call",
                         lambda cmd, cwd=None, env=None: calls.append(cmd[1:]) or (codes.pop(0) if codes else 0))
     return calls
@@ -91,3 +92,46 @@ def test_updater_leaves_a_dev_copy_alone(tmp_path, monkeypatch):
     said = []
     assert updater.update(said.append) is False
     assert "not a clean main" in said[0]
+
+
+def test_engine_mode_never_waits_on_a_console(monkeypatch):
+    """Started by a hub with no console: an error is printed (and logged by main.py), never waited on."""
+    calls = _fake_run(monkeypatch, codes=(3,))
+    monkeypatch.setattr("builtins.input", lambda *a: (_ for _ in ()).throw(AssertionError("input() called")))
+    assert launch.main(["--engine", "--no-update"]) == 3
+    assert calls == [[str(launch.ROOT / "main.py"), "--engine"]]     # --engine goes on to main.py
+
+
+def test_engine_mode_installs_packages_without_a_window(monkeypatch):
+    seen = {}
+    _fake_run(monkeypatch, deps=False)
+    monkeypatch.setattr(updater, "install_deps", lambda visible=True, hidden=False: seen.update(hidden=hidden) or True)
+    launch.main(["--engine", "--no-update"])
+    assert seen == {"hidden": True}
+    launch.main(["--no-update"])
+    assert seen == {"hidden": False}
+
+
+def test_a_console_error_still_waits_for_enter(monkeypatch):
+    _fake_run(monkeypatch, codes=(3,))
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda *a: asked.append(a) or "")
+    assert launch.main(["--no-update"]) == 3
+    assert len(asked) == 1
+
+
+def test_no_update_while_a_copy_is_already_running(monkeypatch):
+    """Updating would change the code under the running copy; main.py just shows that copy instead."""
+    calls = _fake_run(monkeypatch)
+    monkeypatch.setattr(launch, "already_running", lambda: True)
+    launch.main([])
+    assert "update" not in calls and calls[-1] == [str(launch.ROOT / "main.py")]
+
+
+def test_already_running_asks_her_ping(monkeypatch):
+    from stella import standard
+    monkeypatch.setattr(standard, "configured_port", lambda config=None: 12345)
+    monkeypatch.setattr(standard, "running", lambda port, timeout=0.8: {"app": "stella"} if port == 12345 else None)
+    assert launch.already_running() is True
+    monkeypatch.setattr(standard, "running", lambda port, timeout=0.8: None)
+    assert launch.already_running() is False

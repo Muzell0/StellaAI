@@ -133,8 +133,8 @@ tools:
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
   pulsar:                                 # Pulsar, your music player: "play X", pause, skip, what's playing, volume
     enabled: false                        # off by default. Turn on in config.local.yaml
-    url: http://127.0.0.1:8765            # Pulsar's address (host and port from pulsar.toml)
-                                          # Her own page also defaults to 8765: running both on one PC? set web.port: 8766
+    url: http://127.0.0.1:8765            # Pulsar's address (host and port from pulsar.toml). Pulsar keeps 8765,
+                                          # her own page uses 8766, so both run on one PC as they are
     token_env: PULSAR_TOKEN               # only if Pulsar runs on another PC with a token: PULSAR_TOKEN=... in .env
   browse:                                 # read-only web browsing (hidden Chromium): she reads pages, never fills or clicks anything
     timeout_seconds: 15                   # longest she waits for one page
@@ -192,8 +192,11 @@ attachments:                      # files you attach to a message on her page. S
 web:
   enabled: true                   # Stella's page in your browser (hands-free mode)
   host: 127.0.0.1                 # 127.0.0.1 = this computer only. Don't change unless you know why.
-  port: 8765
-  open_browser: true              # open the page automatically when Stella boots
+  port: 8766                      # her own port (Pulsar keeps 8765). web.port in config.local.yaml still wins
+  open_as: auto                   # how her page opens when she starts: window (her own app window, no address bar;
+                                  # Edge or Chrome app mode), browser (a normal tab) or none. auto = window on
+                                  # Windows, browser elsewhere. --window / --browser / --no-browser pick once
+  open_browser: true              # false = don't open anything when she starts (same as open_as: none)
   theme: eye                      # eye, ascii (black hole in text) or space. Press T on the page to switch.
   phone_access: false             # open her page on your phone over Tailscale (type to her, read her replies).
                                   # On: this PC still needs no key; Tailscale devices need the key; everything else is refused.

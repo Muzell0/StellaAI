@@ -25,8 +25,13 @@ def regen_files(again) -> dict:
     return {"attachments": again[2], "batch": again[3]} if len(again) > 3 and again[2] else {}
 
 
-def read_stdin(events: queue.Queue) -> None:
-    """Lines typed in the terminal go into the event queue (in the background); ("eof", None) at the end."""
+def read_stdin(events: queue.Queue, st: Stella | None = None) -> None:
+    """Lines typed in the terminal go into the event queue (in the background); ("eof", None) at the end.
+    Not in engine mode (st.console False): there's no console to type in, and an empty or closed stdin
+    would read as "eof" and close her. There, her page and the mic are the only ways in."""
+    if st is not None and not getattr(st, "console", True):
+        return
+
     def pump():
         for line in sys.stdin or ():
             events.put(("typed", line.strip()))
@@ -66,6 +71,9 @@ def leave(st: Stella, reason) -> None:
         info, st.cut_info = st.cut_info, None
         st.settle_cut(info)
     st.exit_reason = "restart" if reason == "restart" else "quit"
+    if reason == "engine":      # /api/quit from the program that started her: close quietly, no spoken goodbye
+        st.state("offline")
+        return
     st.shutdown_line(RESTART_LINE if st.exit_reason == "restart" else None)
 
 
@@ -76,7 +84,7 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
     if toolbox is not None:
         toolbox.set_announcer(lambda text: events.put(("announce", text)))
 
-    read_stdin(events)
+    read_stdin(events, st)
     st.state("ready")
     print("You: ", end="", flush=True)
     try:
@@ -309,7 +317,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     if toolbox is not None:  # timers etc. speak up between turns, never over a reply
         toolbox.set_announcer(lambda text: events.put(("announce", text)))
 
-    read_stdin(events)
+    read_stdin(events, st)
 
     if mode == "oww":
         how = f"say \"Hey {st.name}\" (wake word model: {detector.name})"

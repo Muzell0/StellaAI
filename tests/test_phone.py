@@ -318,7 +318,7 @@ def test_no_tailscale_app_means_no_names(monkeypatch, tmp_path):
     monkeypatch.setattr(webmod.shutil, "which", lambda name: None)
     monkeypatch.setenv("ProgramFiles", str(tmp_path))
     assert tailscale_names() == {}
-    assert phone_addresses(8765, {}) == []
+    assert phone_addresses(8766, {}) == []
 
 
 def test_tailscale_names_from_the_cli(monkeypatch):
@@ -330,8 +330,8 @@ def test_tailscale_names_from_the_cli(monkeypatch):
     names = tailscale_names()
     assert names == {"dns": "stella-pc.tail1234.ts.net", "short": "stella-pc",
                      "ips": ["100.90.1.2", "fd7a:115c:a1e0::9"]}
-    assert phone_addresses(8765, names) == ["http://stella-pc:8765", "http://stella-pc.tail1234.ts.net:8765",
-                                            "http://100.90.1.2:8765"]
+    assert phone_addresses(8766, names) == ["http://stella-pc:8766", "http://stella-pc.tail1234.ts.net:8766",
+                                            "http://100.90.1.2:8766"]
 
 
 def test_tailscale_cli_trouble_never_raises(monkeypatch):
@@ -355,11 +355,15 @@ def test_key_script_prints_the_pairing_link(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("STELLA_PHONE_TOKEN", raising=False)
     monkeypatch.setattr(phone_token, "phone_addresses", lambda port: [f"http://stella-pc:{port}"])
     cfg = tmp_path / "config.yaml"
-    cfg.write_text("web:\n  port: 8765\n")
+    cfg.write_text("web:\n  enabled: true\n")           # no port of its own: her default, 8766
     (tmp_path / "config.local.yaml").write_text(f"web:\n  phone_access: true\n  phone_token: {TOKEN}\n")
     assert phone_token.main(["--link", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
-    assert f"http://stella-pc:8765/?key={TOKEN}" in out and "Heads up" not in out
+    assert f"http://stella-pc:8766/?key={TOKEN}" in out and "Heads up" not in out
+    # his own web.port in config.local.yaml still wins
+    (tmp_path / "config.local.yaml").write_text(f"web:\n  phone_access: true\n  phone_token: {TOKEN}\n  port: 9100\n")
+    assert phone_token.main(["--link", "--config", str(cfg)]) == 0
+    assert f"http://stella-pc:9100/?key={TOKEN}" in capsys.readouterr().out
     (tmp_path / "config.local.yaml").write_text("web:\n  phone_access: false\n")
     assert phone_token.main(["--link", "--config", str(cfg)]) == 1
     assert "phone_token.py" in capsys.readouterr().out

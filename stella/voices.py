@@ -289,8 +289,9 @@ class ChatterboxVoice(_HTTPVoice):
         if clip:
             args += ["--voice", clip]
         args += [str(x) for x in (cfg.get("server_args") or [])]   # extra flags, mostly for testing
-        log = (ROOT / "data")
-        log.mkdir(exist_ok=True)
+        from stella.paths import current
+        log = current()
+        log.mkdir(parents=True, exist_ok=True)
         self._log = open(log / "voice_server.log", "w", encoding="utf-8")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         self.proc = subprocess.Popen(args, stdout=self._log, stderr=subprocess.STDOUT, creationflags=flags)

@@ -23,6 +23,8 @@ review_chat, the goodbye offer and resuming all still read it. This is the page'
 
 from __future__ import annotations
 
+from stella import busy
+
 import json
 import os
 import re
@@ -169,6 +171,7 @@ class ChatStore:
             except (OSError, ValueError, TypeError, UnicodeDecodeError) as e:
                 self.log(f"[chats] skipped a damaged chat file: {f.name} ({type(e).__name__})")
 
+    @busy.marks_saving
     def _save(self, chat: dict) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         path = self._path(chat["id"])
@@ -184,6 +187,7 @@ class ChatStore:
             except OSError:
                 pass
 
+    @busy.marks_saving
     def _write_state(self, state: dict) -> None:
         try:
             self.folder.mkdir(parents=True, exist_ok=True)

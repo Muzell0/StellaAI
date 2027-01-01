@@ -1,6 +1,6 @@
 """Stella's web page: a local server so you can see and talk to her in your browser.
 
-    http://127.0.0.1:8765      (only reachable from this computer by default)
+    http://127.0.0.1:8766      (only reachable from this computer by default; Pulsar keeps 8765)
 
 How it works, no extra packages:
 - GET  /           the page (stella/web/index.html)
@@ -11,6 +11,10 @@ How it works, no extra packages:
 - GET  /api/timers running timers and upcoming alarms, for the countdowns
 - POST /api/stop   the Stop button: she stops mid-reply (the same interrupt as talking over her)
 - POST /api/regenerate   ask his last message again, replacing her last reply
+- GET  /api/ping   {"app": "stella", "version", "mode", "busy"} from memory, no key needed on this PC
+                   (a paired phone may ask too; anyone else gets the same refusal as every other route)
+- POST /api/quit   close her cleanly. Only from this PC, and only with the key from the STELLA_ENGINE_TOKEN
+                   environment variable in the X-Stella-Engine header (stella/standard.py). No key set: 403
 
 Her chats (stella/chats.py), when memory.chats is on:
 - GET  /api/chats              every chat, newest first, and which one is open
@@ -40,7 +44,7 @@ Phone access (off by default, web.phone_access): the page also listens on your o
 addresses so your phone can open it over Tailscale. Then:
 - This PC still needs no key, exactly as before.
 - Tailscale devices (100.64.0.0/10, fd7a:115c:a1e0::/48) need the phone key once: open
-  http://<pc>:8765/?key=KEY, the server sets an HttpOnly, SameSite=Strict cookie and sends you
+  http://<pc>:8766/?key=KEY, the server sets an HttpOnly, SameSite=Strict cookie and sends you
   to the clean address. Every route (page, event stream, timers, send) needs that cookie.
 - Everyone else (your Wi-Fi, the internet, proxies like tailscale serve/funnel) gets a 403,
   even with the key. Each refused address is logged once. The key is never logged.
@@ -71,6 +75,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from stella import busy as saving
+from stella import standard
 from stella.remote import MIN_TOKEN
 
 PAGE = Path(__file__).parent / "web" / "index.html"
@@ -329,12 +335,21 @@ class NullBus:
 class WebServer:
     def __init__(self, cfg: dict, bus: Bus, inbox: queue.Queue, hello: Callable[[], dict],
                  timers: Callable[[], list], log: Callable[[str], None] = print,
-                 chats=None, on_stop: Callable[[], None] | None = None) -> None:
+                 chats=None, on_stop: Callable[[], None] | None = None,
+                 engine_token: str | None = None) -> None:
         self.host = str(cfg.get("host", "127.0.0.1"))
-        self.port = int(cfg.get("port", 8765))
+        self.port = int(cfg.get("port", standard.DEFAULT_PORT))
         self.bus, self.inbox, self.hello, self.timers, self.log = bus, inbox, hello, timers, log
         self.chats = chats          # stella.chats.ChatSession (None: chats are off)
         self.on_stop = on_stop      # the Stop button: stops her mid-reply right away (from this thread)
+        # The app standard (stella/standard.py): what /api/ping reports, and what /api/quit calls.
+        self.mode = "browser"       # "engine", "window" or "browser" (set by main)
+        self.busy: Callable[[], bool] = lambda: False   # replying, talking (set by main); saving is added here
+        self.on_quit: Callable[[], None] | None = None  # the same clean exit as the tray icon's Quit
+        # The key /api/quit needs. None: read STELLA_ENGINE_TOKEN now (main passes it in, already taken out
+        # of the environment). Empty: quit always says 403. Never logged, never sent anywhere.
+        self._engine_token = str(os.environ.get(standard.TOKEN_ENV, "") if engine_token is None
+                                 else engine_token).strip()
         # The model picker and attachments (set by main; None keeps those routes off with a plain answer)
         self.brain = None           # stella.brain.Brain: read only here (switching goes through the queue)
         self.data_dir = None        # her data folder: <data>/attachments, settings.json
@@ -352,6 +367,22 @@ class WebServer:
         self._noted: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
+
+    def ping(self) -> dict:
+        """The app standard's ping: only what's already in memory, so it answers at once, whatever she's doing."""
+        try:
+            busy = bool(self.busy()) or saving.active()
+        except Exception:  # noqa: BLE001  a broken check never breaks the ping
+            busy = saving.active()
+        return standard.ping_body(self.mode, busy)
+
+    def quit_now(self) -> None:
+        """Run the quit (after the answer went out). A failed quit is logged, never raised into the server."""
+        try:
+            if self.on_quit is not None:
+                self.on_quit()
+        except Exception as e:  # noqa: BLE001
+            self.log(f"[web] quit failed: {e}")
 
     @property
     def phone_on(self) -> bool:
@@ -616,6 +647,8 @@ class WebServer:
                     except OSError:
                         return self._send(500, b"web page missing", "text/plain")
                     return self._send(200, body, "text/html; charset=utf-8")
+                if path == "/api/ping":
+                    return self._json(200, server.ping())
                 if path == "/api/timers":
                     return self._json(200, server.timers())
                 if path == "/events":
@@ -683,6 +716,8 @@ class WebServer:
             def do_POST(self):
                 if not self._gate():
                     return
+                if self.path.split("?", 1)[0] == "/api/quit":
+                    return self._quit()
                 if not self._same_origin():
                     return self._json(403, {"error": "forbidden"})
                 if self.path.split("?", 1)[0] == "/api/attach":
@@ -750,6 +785,27 @@ class WebServer:
                     server.inbox.put(("listen", None))
                     return self._json(200, {"ok": True})
                 return self._json(404, {"error": "not found"})
+
+            def _quit(self):
+                """The app standard's quit: only from this PC (never over Tailscale), only with the engine key.
+                Checked before the page's own X-Stella header rule, since a program, not her page, sends it."""
+                ip = server.client_ip(self)
+                given = self.headers.get(standard.TOKEN_HEADER)
+                if self.who != "local" or not standard.token_ok(server._engine_token, given):
+                    why = ("not from this PC" if self.who != "local" else
+                           "quitting this way is off (no engine key set)" if not server._engine_token else
+                           "no key sent" if not given else "wrong key")
+                    server.note(ip, "quit", f"[web] refused a request to quit ({why})")
+                    return self._json(403, {"error": "forbidden"})
+                if server.on_quit is None:
+                    return self._json(503, {"error": "she can't be closed this way right now"})
+                server.log("[web] asked to quit by the program that started her; saving and closing")
+                self._json(200, {"ok": True})
+                try:
+                    self.wfile.flush()
+                except OSError:
+                    pass
+                threading.Thread(target=server.quit_now, daemon=True, name="quit").start()
 
             def _attach(self):
                 from stella import attachments

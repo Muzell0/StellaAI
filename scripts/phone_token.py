@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from stella.remote import make_token  # noqa: E402
+from stella.standard import DEFAULT_PORT  # noqa: E402
 from stella.web import PhoneError, phone_addresses, phone_settings  # noqa: E402
 
 
@@ -58,7 +59,7 @@ def pairing_link(config: str | None = None) -> int:
         print(f"No phone key yet: {e}.")
         return 1
     token = settings["token"]
-    port = int(web.get("port", 8765))
+    port = int(web.get("port", DEFAULT_PORT) or DEFAULT_PORT)
     urls = phone_addresses(port)
     print()
     if not on:

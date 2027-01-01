@@ -5,7 +5,11 @@
   3. Run main.py in this console, passing along anything else (like --no-browser).
      If she exits asking to restart (the tray icon's Restart), go back to 1.
 
-  --no-update   don't pull from GitHub
+  --no-update   don't pull from GitHub (what a hub passes when it starts her, so it decides when code changes)
+  --engine      passed on to main.py (no window, no console input); here it also means nobody can press
+                Enter in a console, so errors are only printed (and logged by main.py), never waited on
+If a copy of her is already running on this PC, the update is skipped (it would change the code under
+the running copy) and main.py just shows that copy.
 Standard library only until main.py starts, so it works even when packages are missing.
 """
 
@@ -35,9 +39,33 @@ def show_console() -> None:
         pass
 
 
+def already_running() -> bool:
+    """A copy of her answers her ping on this PC (stella/standard.py). Never raises."""
+    try:
+        from stella import standard
+        return standard.running(standard.configured_port()) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def pause_to_read(engine: bool) -> None:
+    """Keep an error on screen until Enter, when there's a console to read it in."""
+    if engine:
+        return
+    show_console()
+    try:
+        input("  Press Enter to close.")
+    except (EOFError, RuntimeError):   # no console after all
+        pass
+
+
 def main(argv: list[str]) -> int:
     args = [a for a in argv if a not in ("--no-update", "--updated")]
+    engine = "--engine" in argv
     check = "--no-update" not in argv and "--updated" not in argv
+    if check and already_running():
+        print("  Stella: she's already running, so no update check this time.", flush=True)
+        check = False
     env = dict(os.environ, STELLA_LAUNCHER="1")   # main.py: leave restarting to this loop
     while True:
         if check:
@@ -47,10 +75,9 @@ def main(argv: list[str]) -> int:
                 return subprocess.call([sys.executable, str(ROOT / "launch.py"), "--updated", *args], cwd=str(ROOT))
         if not updater.deps_ok():
             print("  Stella: installing new packages...", flush=True)
-            if not updater.install_deps(visible=False):
-                show_console()
+            if not updater.install_deps(visible=False, hidden=engine):
                 print("\n  Installing Stella's packages failed. Check the internet connection, then open her again.")
-                input("  Press Enter to close.")
+                pause_to_read(engine)
                 return 1
         code = subprocess.call([sys.executable, str(ROOT / "main.py"), *args], cwd=str(ROOT), env=env)
         if code != RESTART_CODE:
@@ -62,9 +89,8 @@ def main(argv: list[str]) -> int:
         if "--no-browser" not in args:
             args.append("--no-browser")
     if code != 0:
-        show_console()
         print(f"\n  Stella stopped with an error (code {code}). The messages above say what went wrong.")
-        input("  Press Enter to close.")
+        pause_to_read(engine)
     return code
 
 

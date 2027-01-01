@@ -140,6 +140,7 @@ class Stella:
         self._shown: list[str] = []          # her reply so far, as the page shows it (for the page's Stop button)
         self.muted = False            # the tray icon's Mute mic: she isn't listening for her name
         self.exit_reason = "quit"     # "restart" when the tray icon's Restart ended the session
+        self.console = True           # False in engine mode (--engine): nothing reads the console
         # Little sounds. The voice modes (hands-free, push-to-talk) switch ui_sounds on; --text never does.
         wcfg = cfg.get("wake", {}) or {}
         self.ui_sounds = False
@@ -155,6 +156,13 @@ class Stella:
 
     def state(self, state: str, **extra) -> None:
         self.bus.emit("state", state=state, **extra)
+
+    BUSY_STATES = ("hearing", "thinking", "speaking")
+
+    def busy(self) -> bool:
+        """Would stopping her now lose something? Mid-reply, working out what he said, or talking.
+        (Saving is tracked separately, in stella/busy.py.) Reads flags only, so it's instant."""
+        return bool(self._responding) or getattr(self.bus, "state", "") in self.BUSY_STATES
 
     def ui_sound(self, kind: str) -> None:
         """A little sound ("miss" etc.) in the voice modes, if sounds are on. Silent in --text."""

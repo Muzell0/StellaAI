@@ -22,6 +22,8 @@ config.local.yaml is never rewritten.
 
 from __future__ import annotations
 
+from stella import busy
+
 import json
 import os
 import re
@@ -388,6 +390,7 @@ def read_settings(data_dir) -> dict:
         return {}
 
 
+@busy.marks_saving
 def update_settings(data_dir, **changes: Any) -> dict:
     """Change some keys in settings.json and keep every other key (other parts of her may use it).
     A value of None removes the key. Written to a temp file first, so a crash can't leave half a file."""

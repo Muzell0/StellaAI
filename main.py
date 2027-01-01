@@ -7,9 +7,17 @@
 
     python main.py --wake name   force the Whisper name check ("Stella, what time is it?")
     python main.py --wake oww    force the trained wake word model (models/hey_stella.onnx)
-    python main.py --no-web      don't start her web page (http://127.0.0.1:8765)
+    python main.py --no-web      don't start her web page (http://127.0.0.1:8766)
     python main.py --no-browser  start her page but don't open it (what start-with-Windows uses)
+    python main.py --window      open her page in its own app window (the default on Windows: web.open_as)
+    python main.py --browser     open her page in a normal browser tab instead
     python main.py --no-tray     no icon by the clock this time (tray.enabled in config.yaml turns it off for good)
+
+    python main.py --engine      started by another program (a hub): no window, no console input; her page,
+                                 /api/ping and /api/quit still work (stella/standard.py)
+    python main.py --no-update   accepted and ignored here (only launch.py, which Stella.exe runs, updates her)
+
+Her data (chats, memory, settings) lives in %APPDATA%\\Stella on Windows, data/ elsewhere (stella/paths.py).
 """
 
 from __future__ import annotations
@@ -50,7 +58,7 @@ from stella.style import pick_greeting
 from stella.tools import ToolBox
 from stella.voices import planned_tags
 
-DATA = ROOT / "data"   # her private files (conversation log, facts, alarms): gitignored, never pushed
+ENGINE_TOKEN = ""       # /api/quit's key, taken out of the environment at start (stella/standard.py)
 RESTART_CODE = 75      # exit code that asks launch.py to start her again (the tray icon's Restart)
 QUIT_GRACE_SECONDS = 30   # after Quit or Restart on the tray icon: longest wait for her to sign off
 
@@ -85,9 +93,29 @@ def main() -> int:
     parser.add_argument("--no-web", action="store_true", help="don't start the web page")
     parser.add_argument("--no-browser", action="store_true", help="start the web page, but don't open it")
     parser.add_argument("--no-tray", action="store_true", help="don't show the icon by the clock")
+    parser.add_argument("--window", action="store_true", help="open her page in its own app window")
+    parser.add_argument("--browser", action="store_true", help="open her page in a normal browser tab")
+    parser.add_argument("--engine", action="store_true",
+                        help="started by another program: no window, no console input (ping reports engine)")
+    parser.add_argument("--no-update", action="store_true", help="accepted for launch.py's sake; main.py never updates")
     args = parser.parse_args()
 
     load_dotenv()
+    global ENGINE_TOKEN
+    from stella import paths, standard
+    ENGINE_TOKEN = standard.take_engine_token()     # before anything she starts could inherit it
+    if args.engine and args.ptt:
+        print("[boot] --ptt needs a console to press Enter in, so engine mode runs hands-free instead")
+        args.ptt = False
+    said: list[str] = []
+    DATA = paths.prepare(log=said.append)   # her private files: never in the app folder on Windows
+    if args.engine:
+        logged = standard.log_to_file(DATA / "logs")
+        if logged:
+            print(f"[boot] engine mode: no window; everything below is also in {logged}")
+    for line in said:        # the data folder's news (a first-run copy), after the log is set up
+        print(line)
+
     try:
         cfg = load_config(args.config)
     except ConfigError as e:
@@ -98,7 +126,25 @@ def main() -> int:
         cfg["tts"]["engine"] = "none"
 
     name = cfg["assistant"].get("name", "Stella")
+    webcfg = cfg.get("web", {}) or {}
+    from stella import appwindow
+    open_how = "window" if args.window else "browser" if args.browser else appwindow.open_as(webcfg)
+    if args.engine and (args.no_web or not webcfg.get("enabled", True)):
+        print("[boot] engine mode needs her page (its ping and quit), so it's on this time")
+        args.no_web, webcfg["enabled"] = False, True
+    # Already running on this PC (say, started by a hub with no window)? Show that copy instead of a second one.
+    port = int(webcfg.get("port", standard.DEFAULT_PORT) or standard.DEFAULT_PORT)
+    if webcfg.get("enabled", True) and not args.no_web and standard.running(port, timeout=0.5):
+        url = standard.local_url(port)
+        if args.engine or args.no_browser:
+            print(f"\n[boot] {name} is already running at {url}, so this copy isn't starting.")
+            return 0
+        shown = appwindow.open_page(url + "/", open_how, DATA)
+        print(f"\n[boot] {name} is already running at {url}, so this copy isn't starting"
+              + ("; her page is open." if shown != "none" else "."))
+        return 0
     print(f"\n  ==== {name} :: booting ====\n")
+    print(f"[boot] data: {DATA}")
 
     from stella.gpucheck import report as gpu_report
     gpu_report(base_url=cfg["llm"].get("base_url", "http://127.0.0.1:11434"))   # warns if KoboldCpp etc. are eating GPU memory
@@ -153,7 +199,7 @@ def main() -> int:
         print(f"[boot] alarms: went off while Stella was closed (missed): {', '.join(toolbox.missed_alarms)}")
     if facts is not None:
         known = len(facts.all())
-        print(f"[boot] memory: {known} fact{'s' if known != 1 else ''} about you (data/facts.md)"
+        print(f"[boot] memory: {known} fact{'s' if known != 1 else ''} about you (facts.md in her data folder)"
               + (f", over the {facts.max_facts} limit, so only the first {facts.max_facts} are used"
                  if known > facts.max_facts else ""))
     from stella.gpucheck import resolve_brain
@@ -218,7 +264,6 @@ def main() -> int:
     # ---- web page: see her, type to her, tap to talk (http://127.0.0.1:8765)
     inbox: queue.Queue = queue.Queue()
     bus, web = None, None
-    webcfg = cfg.get("web", {}) or {}
     traycfg = cfg.get("tray", {}) or {}
     if webcfg.get("enabled", True) and not args.no_web and not args.ptt:
         from stella.tools.alarms import active as active_alarms
@@ -243,7 +288,9 @@ def main() -> int:
                     "theme": webcfg.get("theme", "eye"),
                     "voice": speaker.engine_name}
 
-        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns, log=print, chats=chats)
+        web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns, log=print, chats=chats,
+                        engine_token=ENGINE_TOKEN)
+        web.mode = "engine" if args.engine else "window" if open_how == "window" else "browser"
         from stella.attachments import Limits
         web.brain, web.data_dir, web.llm_cfg = brain, DATA, cfg["llm"]     # her page's model picker
         web.limits = Limits.from_config(cfg)                                # and attachments (hard limits)
@@ -283,11 +330,13 @@ def main() -> int:
 
     st = Stella(cfg, brain, speaker, bus=bus, log=log)
     st.data_dir = DATA            # where a model picked on her page is remembered, and attached files live
+    st.console = not args.engine  # engine mode: nothing reads the console (her page and the mic still work)
     if chats is not None:
         chats.bus = bus
         st.chats = chats
     if web is not None:
         web.on_stop = lambda: st.interrupt("page")     # her page's Stop button: the same cut as talking over her
+        web.busy = st.busy                             # her ping's busy flag (saving is added by the page itself)
     st.farewell = Farewell.from_config(cfg, memory, brain)   # "save tonight's chat?" when he says goodbye
     toolbox.set_announcer(st.announce)  # push-to-talk: speak right away (other modes queue it)
     if web is not None:
@@ -352,8 +401,10 @@ def main() -> int:
             t.start()
 
         def open_page() -> None:
-            import webbrowser
-            webbrowser.open(web.url)
+            # Her own window, like Stella.exe opens it (a browser tab with web.open_as: browser).
+            shown = appwindow.open_page(web.url + "/", "browser" if open_how == "browser" else "window", DATA)
+            if shown == "window" and web.mode == "browser":
+                web.mode = "window"
 
         tray = traymod.start(traycfg, name=name, no_tray=args.no_tray,
                              open_page=open_page if web is not None else None,
@@ -362,9 +413,11 @@ def main() -> int:
         if tray is not None:
             bus.watch(tray.on_event)
             tray.on_event({"type": "state", "state": bus.state})
+        if web is not None:
+            web.on_quit = lambda: sign_off("engine")   # /api/quit: the same clean exit as the tray's Quit
 
     try:
-        run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free)
+        run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free, open_how, DATA)
     except BaseException:
         if tray is not None:
             tray.stop(show_console=True)     # a hidden console mustn't hide what went wrong
@@ -388,15 +441,22 @@ def main() -> int:
     return 0
 
 
-def run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free) -> None:
+def run_session(st, args, cfg, name, web, webcfg, brain, speaker, stt, inbox, hands_free,
+                open_how: str = "browser", data=None) -> None:
     """Say hello, then talk until goodbye (or the tray icon's Quit or Restart)."""
     print(f"\n  ==== {name} online ====")
-    print("  Say or type 'goodbye' to shut down. Ctrl+C to force quit.")
+    print("  Say or type 'goodbye' to shut down. Ctrl+C to force quit." if st.console
+          else "  Engine mode: say 'goodbye' or use the tray icon's Quit to shut down.")
     if web is not None:
         print(f"  Open {web.url} to see her and type to her.")
-        if webcfg.get("open_browser", True) and not args.no_browser:
-            import webbrowser
-            threading.Timer(0.3, lambda: webbrowser.open(web.url)).start()
+        if not args.engine and not args.no_browser and open_how != "none":
+            from stella import appwindow
+
+            def show() -> None:
+                shown = appwindow.open_page(web.url + "/", open_how, data)
+                if shown != "window" and web.mode == "window":
+                    web.mode = "browser"       # no Edge or Chrome: she opened in a tab after all
+            threading.Timer(0.3, show).start()
     user = str(cfg["assistant"].get("user_name", "") or "")
     if not user:
         print("  Tip: tell her your name. In config.local.yaml put:  assistant:  then  user_name: YourName")
@@ -423,8 +483,11 @@ def relaunch(argv: list[str]) -> int:
 
     args = list(argv) + ([] if "--no-browser" in argv else ["--no-browser"])
     cmd = [sys.executable, str(Path(__file__).resolve()), *args]
-    if os.name == "nt":   # a new console for the new copy; this one closes
-        subprocess.Popen(cmd, cwd=str(ROOT), creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+    if ENGINE_TOKEN:      # the new copy answers /api/quit with the same key
+        os.environ["STELLA_ENGINE_TOKEN"] = ENGINE_TOKEN
+    if os.name == "nt":   # a new console for the new copy (none in engine mode); this one closes
+        flag = "CREATE_NO_WINDOW" if "--engine" in argv else "CREATE_NEW_CONSOLE"
+        subprocess.Popen(cmd, cwd=str(ROOT), creationflags=getattr(subprocess, flag, 0))
         return 0
     os.execv(sys.executable, cmd)   # replaces this process (never returns)
     return 0

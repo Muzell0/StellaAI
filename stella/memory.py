@@ -22,6 +22,8 @@ Two parts:
 
 from __future__ import annotations
 
+from stella import busy
+
 import json
 import os
 import re
@@ -57,6 +59,7 @@ class ConversationLog:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.search_index = KnowledgeBase([{"name": "conversations", "path": str(self.folder)}])
 
+    @busy.marks_saving
     def add(self, user_text: str, reply: str, tools: list | None = None, when: float | None = None) -> None:
         when = time.time() if when is None else when
         dt = datetime.fromtimestamp(when)
@@ -159,6 +162,7 @@ class VaultWriter:
         self.hub_name = safe_title(hub)
         self.folder_name = self.dir.name
 
+    @busy.marks_saving
     def save(self, title: str, content: str, tags: list[str] | None = None, when: float | None = None) -> Path:
         dt = datetime.fromtimestamp(time.time() if when is None else when)
         day = dt.strftime("%Y-%m-%d")
@@ -279,6 +283,7 @@ class FactStore:
             self._stamp = stamp
         return list(self._facts)
 
+    @busy.marks_saving
     def _write(self, facts: list[str]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")

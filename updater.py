@@ -8,7 +8,8 @@ On every launch:
   2. If requirements.txt changed since the last install, pip installs the new packages.
 
 Only Stella.exe (launch.py) runs this. `python main.py` never updates, so a dev copy is safe either way,
-and the update itself only ever resets a clean copy of main.
+and the update itself only ever resets a clean copy of main. `launch.py --no-update` (what a hub passes
+when it starts her) skips it.
 """
 
 from __future__ import annotations
@@ -100,7 +101,7 @@ def mark_installed() -> None:
     HASH_FILE.write_text(req_hash())
 
 
-def install_deps(visible: bool = True) -> bool:
+def install_deps(visible: bool = True, hidden: bool = False) -> bool:
     """pip install in a console window you can watch. Returns True on success."""
     py = Path(sys.executable)
     if py.name.lower() == "pythonw.exe":  # use the console python so pip output is visible
@@ -111,8 +112,8 @@ def install_deps(visible: bool = True) -> bool:
         line = (f'cmd /s /c "title Stella: installing updates && echo Installing Stella updates... && '
                 f'{pip} || (echo. & echo Install failed. & pause & exit /b 1)"')
         r = subprocess.run(line, cwd=str(ROOT), creationflags=subprocess.CREATE_NEW_CONSOLE)
-    else:
-        r = subprocess.run(args, cwd=str(ROOT))
+    else:   # in this console; hidden: no console at all (engine mode), so pip mustn't pop a window up
+        r = subprocess.run(args, cwd=str(ROOT), creationflags=NO_WINDOW if hidden else 0)
     if r.returncode == 0:
         mark_installed()
         return True
