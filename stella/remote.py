@@ -17,7 +17,8 @@ What it answers (every request needs the token, in an "Authorization: Bearer <to
     GET  /remote/status    is she up, and what is she doing (idle, listening, speaking...)
 
 Safety:
-- Separate from her web page, which stays on 127.0.0.1 only. This is the one thing that can be
+- Separate from her web page, which stays on 127.0.0.1 only (or, with web.phone_access, also your
+  Tailscale devices with their own key; see stella/web.py). This is the one thing that can be
   opened to the LAN, and all it can do is the four button presses above.
 - Answers only this computer and private home-network addresses (192.168.x.x, 10.x.x.x,
   172.16-31.x.x, link-local). Anything else gets a 403, even with the right token.
@@ -143,7 +144,10 @@ class RemoteServer:
 
             def _gate(self) -> bool:
                 """True if this request may go on (it already got its error answer otherwise)."""
-                length = min(int(self.headers.get("Content-Length") or 0), 1024)
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 1024))
+                except ValueError:        # a junk header shouldn't take the handler down
+                    length = 0
                 if length:
                     self.rfile.read(length)        # the body is ignored; just don't leave it hanging
                 ip = self.client_address[0]

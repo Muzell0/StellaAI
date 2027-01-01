@@ -1,7 +1,8 @@
 # Tries Stella-Setup.exe end to end in a throwaway folder, the way a person would use it:
 #   1. install                  -> her files, her Python, shortcuts, an entry in Settings > Apps
 #   2. run it again on top      -> repairs, and your data survives
-#   3. uninstall, keeping data  -> folder, shortcuts and Settings entry gone, data kept in %APPDATA%\Stella\kept
+#   3. uninstall, keeping data  -> folder, shortcuts and Settings entry gone, her memory left in %APPDATA%\Stella,
+#                                  settings kept in %APPDATA%\Stella\kept
 #   4. install again            -> the kept data comes back
 #   5. uninstall with /DELETEDATA -> everything gone, %APPDATA%\Stella too
 #   6. a folder with a copy of Stella the setup didn't make (like a dev copy) is refused and left alone
@@ -57,13 +58,22 @@ function Uninstall($name, [string[]] $extra = @()) {
 function Check-Installed {
     Check "Stella.exe is there" (Test-Path (Join-Path $Dir "Stella.exe"))
     Check "her Python is set up" (Test-Path (Join-Path $Dir ".venv\Scripts\python.exe"))
+    Check "her windowless Python for engine mode (module.json's start program)" (Test-Path (Join-Path $Dir ".venv\Scripts\pythonw.exe"))
+    Check "module.json is there" (Test-Path (Join-Path $Dir "module.json"))
     Check "the folder is marked as made by the setup" (Test-Path (Join-Path $Dir ".stella-setup"))
     Check "Start menu shortcut" (Test-Path $StartMenu)
     Check "desktop shortcut (picked)" (Test-Path $Desktop)
     Check "no start-with-Windows shortcut (off by default)" (-not (Test-Path $Startup))
     Check "listed in Settings > Apps" (Test-Path $Key)
-    & (Join-Path $Dir ".venv\Scripts\python.exe") (Join-Path $Dir "main.py") --help | Out-Null
+    $help = & (Join-Path $Dir ".venv\Scripts\python.exe") (Join-Path $Dir "main.py") --help
     Check "her packages load (main.py --help)" ($LASTEXITCODE -eq 0)
+    Check "she knows engine mode (--engine, --no-update, --window)" ((($help -join " ") -match "--engine") -and
+                                                                    (($help -join " ") -match "--no-update") -and
+                                                                    (($help -join " ") -match "--window"))
+    & (Join-Path $Dir ".venv\Scripts\python.exe") -c "import sys; sys.path.insert(0, r'$Dir'); from stella import paths, standard; assert standard.DEFAULT_PORT == 8766; assert str(paths.data_dir()).lower() == r'$Data'.lower(), paths.data_dir()" 2>$null
+    Check "her page's port is 8766 and her data folder is %APPDATA%\Stella" ($LASTEXITCODE -eq 0)
+    & (Join-Path $Dir ".venv\Scripts\python.exe") -c "import pystray, PIL" 2>$null
+    Check "the tray icon's packages load (pystray, Pillow)" ($LASTEXITCODE -eq 0)
     & (Join-Path $Dir ".venv\Scripts\python.exe") (Join-Path $Dir "updater.py") | Out-Null
     Check "the updater runs" ($LASTEXITCODE -eq 0)
 }
@@ -91,6 +101,8 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $Dir "data") | Out-Null
     Set-Content (Join-Path $Dir "data\facts.md") "- lifts on Mondays"
     Set-Content (Join-Path $Dir "config.local.yaml") "assistant:`n  user_name: Tester"
+    New-Item -ItemType Directory -Force (Join-Path $Data "chats") | Out-Null
+    Set-Content (Join-Path $Data "chats\test-chat.json") '{"title": "kept chat"}'
 
     # 2. Again, over the top
     Check "setup finished" ((Install "run again over the top") -eq 0)
@@ -103,6 +115,7 @@ try {
     Check-Removed
     Check "her memory kept in %APPDATA%\Stella\kept" (Test-Path (Join-Path $Kept "data\facts.md"))
     Check "settings kept" (Test-Path (Join-Path $Kept "config.local.yaml"))
+    Check "her chats left where they live (%APPDATA%\Stella)" (Test-Path (Join-Path $Data "chats\test-chat.json"))
 
     # 4. Install again: the kept data comes back
     Check "setup finished" ((Install "install again") -eq 0)
@@ -110,6 +123,7 @@ try {
     Check "her memory came back" ((Get-Content (Join-Path $Dir "data\facts.md") -Raw) -match "Mondays")
     Check "settings came back" (Test-Path (Join-Path $Dir "config.local.yaml"))
     Check "kept folder cleared" (-not (Test-Path $Kept))
+    Check "her chats are still there" (Test-Path (Join-Path $Data "chats\test-chat.json"))
     $dirty = git -C $Dir status --porcelain --untracked-files=no
     Check "the code is a clean copy, so updates still work" (-not $dirty)
 

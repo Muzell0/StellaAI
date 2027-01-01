@@ -66,7 +66,7 @@ class ToolContext:
     memory: Optional[Any] = None      # stella.memory.Memory: past conversations + vault saves
     last_user_text: str = ""          # what he just said (the vault-save "yes" check reads this)
     turn: int = 0                     # counts his messages
-    data_dir: Optional[Path] = None   # where tools keep small private files (data/, gitignored). None = nothing saved
+    data_dir: Optional[Path] = None   # where tools keep small private files (her data folder, stella/paths.py). None = nothing saved
 
 
 class ToolBox:
@@ -74,7 +74,14 @@ class ToolBox:
                  knowledge: Any = None, memory: Any = None, data_dir: Path | str | None = None) -> None:
         tools_cfg = tools_cfg or {}
         self.enabled = bool(tools_cfg.get("enabled", True))
-        groups = set(tools_cfg.get("groups") or TOOL_MODULES)
+        raw_groups = tools_cfg.get("groups") or TOOL_MODULES
+        if isinstance(raw_groups, str):     # "groups: timers, weather" instead of a list
+            raw_groups = [g for g in raw_groups.replace(",", " ").split() if g]
+        groups = {str(g).strip().lower() for g in raw_groups}
+        unknown = sorted(g for g in groups if g not in TOOL_MODULES)
+        if unknown:
+            print(f"[tools] tools.groups has names I don't know: {', '.join(unknown)}. "
+                  f"The groups are: {', '.join(TOOL_MODULES)}")
         # Notes tools appear only when notes are actually connected (and always when they are).
         if knowledge:
             groups.add("notes")

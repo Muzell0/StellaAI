@@ -14,7 +14,7 @@ Found one you like? Put it in config.local.yaml:
       chatterbox:
         voice_clip: voices/seeds/af_heart.wav
 
-Your picks are saved to data/voice_test/audition/ so you can replay them.
+Your picks are saved to voice_test/audition/ in her data folder so you can replay them.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+from stella.paths import current as data_folder  # noqa: E402  (her data folder: %APPDATA%\Stella on Windows)
 
 import stella.quiet  # noqa: E402,F401
 
@@ -112,7 +114,7 @@ def main() -> int:
     voice = ChatterboxVoice(cfg["tts"].get("chatterbox", {}) or {})
     if not a.no_play:
         import sounddevice as sd
-    out = ROOT / "data" / "voice_test" / "audition"
+    out = data_folder() / "voice_test" / "audition"
     out.mkdir(parents=True, exist_ok=True)
     gap = np.zeros(int(voice.sample_rate * 0.5), dtype=np.float32)
     try:

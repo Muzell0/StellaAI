@@ -17,6 +17,7 @@ knowledge:
     # - name: School Notes
     #   path: D:\School\notes
   # watch_folder: C:\Users\you\Documents\Stella Inbox   # drop notes/docs here and she learns them (read-only)
+  # semantic: on                  # meaning search too (needs: ollama pull nomic-embed-text). auto by default
 
 # tools:
 #   weather:

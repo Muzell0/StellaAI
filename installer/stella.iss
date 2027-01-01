@@ -6,8 +6,11 @@
 ; downloads her brain, adds Start menu and (optional) desktop and start-with-Windows shortcuts, and
 ; registers an uninstaller in Settings > Apps. Stella still updates herself from GitHub each time she opens.
 ;
-; Her memory and your settings live in the install folder (data\, config.local.yaml, ...). The uninstaller
-; asks before deleting them; if you keep them they wait in %APPDATA%\Stella\kept and come back on a reinstall.
+; Her memory (chats, facts, alarms, settings.json) lives in %APPDATA%\Stella, never in the install folder, so
+; updates and uninstalling never touch it (stella/paths.py; her first start copies an old data\ folder there).
+; Your settings files still live in the install folder (config.local.yaml, .env, about_me.md, voice clips).
+; The uninstaller asks before deleting your data: if you keep it, %APPDATA%\Stella stays as it is and the
+; settings files wait in %APPDATA%\Stella\kept, coming back on a reinstall.
 ; Scripted uninstall: unins000.exe /VERYSILENT keeps them, add /DELETEDATA to delete them too.
 
 #ifndef AppVer
@@ -108,13 +111,17 @@ begin
 end;
 
 { Stella keeps running in her console, so close the copy in this folder before changing it. Only her own
-  programs in that folder are matched (Stella.exe, launch.py, main.py, her voice server), never this setup. }
+  programs in that folder are matched (Stella.exe, launch.py, main.py, her voice server, anything run by her
+  own Python, like a hub's "pythonw launch.py --engine"), never this setup, plus her app window (Edge or
+  Chrome with her own profile in %APPDATA%\Stella\app-window), which would otherwise hold files in her data
+  folder open. }
 procedure StopStella(Dir: String);
 var
   Code: Integer;
 begin
   Exec('powershell.exe', '-NoProfile -NonInteractive -Command "$d=''' + Dir + '''; ' +
-    '$hits=@(($d+''\Stella.exe''),($d+''\launch.py''),($d+''\main.py''),($d+''\scripts\voice_server.py'')); ' +
+    '$hits=@(($d+''\Stella.exe''),($d+''\launch.py''),($d+''\main.py''),($d+''\scripts\voice_server.py''),' +
+    '($d+''\.venv\Scripts\''),(Join-Path $env:APPDATA ''Stella\app-window'')); ' +
     'Get-CimInstance Win32_Process | Where-Object { $c=$_.CommandLine; $c -and ($hits | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) } ' +
     '| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
@@ -204,15 +211,19 @@ begin
       DeleteData := True;
   if not UninstallSilent then
     DeleteData := MsgBox('Also delete Stella''s saved data?' + #13#10#13#10 +
-      'That''s her memory of your chats, the facts she knows about you, your alarms and your settings ' +
-      '(config.local.yaml, about_me.md, .env, your voice clips).' + #13#10#13#10 +
-      'Say No to keep them in ' + ExpandConstant('{userappdata}\Stella\kept') +
-      '. They come back if you install Stella again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+      'That''s her memory of your chats, the facts she knows about you and your alarms (in ' +
+      ExpandConstant('{userappdata}\Stella') + '), and your settings (config.local.yaml, about_me.md, .env, ' +
+      'your voice clips).' + #13#10#13#10 +
+      'Say No to keep them: her memory stays in ' + ExpandConstant('{userappdata}\Stella') +
+      ' and your settings wait in ' + ExpandConstant('{userappdata}\Stella\kept') +
+      '. They''re used again if you install Stella again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   Result := True;
 end;
 
-{ "Keep my data": move her memory and your settings out of the folder before it's deleted. These are all
-  files git ignores, so putting them back later never gets in the way of her updates. }
+{ "Keep my data": her memory is already safe in %APPDATA%\Stella. This saves your settings files from the
+  install folder before it's deleted, plus its old data\ folder if there is one (from before her memory
+  moved; her first start copied it, and it stays as a backup). These are all files git ignores, so putting
+  them back later never gets in the way of her updates. }
 procedure KeepData(Dir: String);
 var
   Code: Integer;

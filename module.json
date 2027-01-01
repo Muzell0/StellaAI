@@ -1,0 +1,39 @@
+{
+  "manifest": 1,
+  "id": "stella",
+  "name": "Stella",
+  "summary": "Local voice assistant and chat app: talk or type to her, on this PC and your phone.",
+  "icon": "assets/icon/stella-256.png",
+  "section": "ai",
+  "kind": "service",
+  "update": "git",
+  "release": {
+    "tag": "latest",
+    "setup": "Stella-Setup.exe",
+    "installer": "inno"
+  },
+  "install": {
+    "dirs": ["%LOCALAPPDATA%\\Programs\\Stella"],
+    "marker": "Stella.exe",
+    "uninstallName": "Stella"
+  },
+  "start": {
+    "program": ".venv\\Scripts\\pythonw.exe",
+    "args": ["launch.py", "--engine", "--no-update"],
+    "timeoutSec": 240
+  },
+  "open": {
+    "program": "Stella.exe",
+    "args": []
+  },
+  "url": "http://127.0.0.1:8766/",
+  "api": {
+    "ping": "/api/ping",
+    "app": "stella",
+    "quit": "/api/quit",
+    "tokenHeader": "X-Stella-Engine",
+    "tokenEnv": "STELLA_ENGINE_TOKEN"
+  },
+  "gpu": true,
+  "data": ["%APPDATA%\\Stella"]
+}

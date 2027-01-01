@@ -289,8 +289,9 @@ class ChatterboxVoice(_HTTPVoice):
         if clip:
             args += ["--voice", clip]
         args += [str(x) for x in (cfg.get("server_args") or [])]   # extra flags, mostly for testing
-        log = (ROOT / "data")
-        log.mkdir(exist_ok=True)
+        from stella.paths import current
+        log = current()
+        log.mkdir(parents=True, exist_ok=True)
         self._log = open(log / "voice_server.log", "w", encoding="utf-8")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         self.proc = subprocess.Popen(args, stdout=self._log, stderr=subprocess.STDOUT, creationflags=flags)
@@ -299,11 +300,11 @@ class ChatterboxVoice(_HTTPVoice):
         deadline = time.time() + float(cfg.get("start_timeout", 240))   # first run downloads the model
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError("the Chatterbox voice server crashed on startup (see data/voice_server.log)")
+                raise RuntimeError("the Chatterbox voice server crashed on startup (see voice_server.log in her data folder)")
             if self._alive():
                 return
             time.sleep(0.5)
-        raise RuntimeError("the Chatterbox voice server didn't start in time (see data/voice_server.log)")
+        raise RuntimeError("the Chatterbox voice server didn't start in time (see voice_server.log in her data folder)")
 
     def _request(self, text: str, voice: str | None = None):
         body = {**self.body, "input": text}

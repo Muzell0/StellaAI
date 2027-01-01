@@ -28,6 +28,8 @@ from __future__ import annotations
 import os
 from urllib.parse import urlsplit
 
+from stella.standard import DEFAULT_PORT
+
 from . import tool
 
 DEFAULT_URL = "http://127.0.0.1:8765"
@@ -112,7 +114,8 @@ def check(cfg: dict | None) -> str:
 
 
 def port_clash(cfg: dict) -> str | None:
-    """Pulsar and Stella's own page both default to port 8765. Say so if they'd collide."""
+    """Pulsar keeps 8765 and her page has its own port, 8766, so they only collide if he set them equal
+    (web.port in config.local.yaml, or Pulsar moved to 8766). Say so if they would."""
     s = settings(cfg.get("tools"))
     web = cfg.get("web") or {}
     if not s["enabled"] or not web.get("enabled", True):
@@ -120,9 +123,10 @@ def port_clash(cfg: dict) -> str | None:
     parts = urlsplit(s["url"])
     port = parts.port or (443 if parts.scheme == "https" else 80)
     local = (parts.hostname or "") in ("127.0.0.1", "localhost", "0.0.0.0", "::1")
-    if local and port == int(web.get("port", 8765)):
-        return (f"Pulsar and her own page both want port {port}. Set web.port: 8766 in config.local.yaml "
-                "(or move Pulsar with port in pulsar.toml and tools.pulsar.url).")
+    if local and port == int(web.get("port", DEFAULT_PORT) or DEFAULT_PORT):
+        fix = ("take web.port out of config.local.yaml (her page's own port is 8766)" if port != DEFAULT_PORT
+               else "put Pulsar back on 8765 (port in pulsar.toml and tools.pulsar.url)")
+        return f"Pulsar and her own page both want port {port}. To fix it, {fix}."
     return None
 
 

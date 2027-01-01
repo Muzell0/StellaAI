@@ -13,7 +13,7 @@ Her voice is swappable. Pick one with `tts.engine` (put it in `config.local.yaml
 
 If the engine you picked can't start (missing venv, bad key, no internet), Stella tells you why and falls back to Kokoro instead of going silent.
 
-**Hear them side by side** (same lines, timed, saved as WAVs in `data/voice_test/`):
+**Hear them side by side** (same lines, timed, saved as WAVs in `voice_test/` in her data folder, `%APPDATA%\Stella` on Windows):
 
 ```powershell
 python scripts/voice_test.py kokoro chatterbox
@@ -46,7 +46,7 @@ tts:
   engine: chatterbox
 ```
 
-First start downloads the model (a few hundred MB), so give it a minute. After that it loads in seconds. If anything goes wrong, the voice server's log is `data/voice_server.log`.
+First start downloads the model (a few hundred MB), so give it a minute. After that it loads in seconds. If anything goes wrong, the voice server's log is `voice_server.log` in her data folder (`%APPDATA%\Stella` on Windows).
 
 **GPU memory (read this on a 12 GB card).** Stella's brain (Qwen 8B, ~6 GB), her ears (Whisper), and Chatterbox all share the GPU. On 12 GB they don't quite fit, and when the GPU overflows, Windows quietly spills into system RAM and *everything* crawls (2 to 3 words a second, 15+ seconds before she speaks). Stella's boot line `[boot] GPU memory: ...` tells you what else is using it. To make room:
 
@@ -86,7 +86,7 @@ python scripts/voice_audition.py --voices af_heart bf_isabella    # just a few
 python scripts/voice_audition.py --clip voices/designed.wav       # your own clip(s)
 ```
 
-Each one says two Stella lines (one sassy, one soft). Results are saved in `data/voice_test/audition/`. Ways to get a clip with real attitude: design one with ElevenLabs' Voice Design (describe the voice and delivery, download one sample, done), or have a friend read something sarcastic for 15 seconds (with their OK).
+Each one says two Stella lines (one sassy, one soft). Results are saved in `voice_test/audition/` in her data folder. Ways to get a clip with real attitude: design one with ElevenLabs' Voice Design (describe the voice and delivery, download one sample, done), or have a friend read something sarcastic for 15 seconds (with their OK).
 
 ---
 

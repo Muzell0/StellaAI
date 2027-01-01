@@ -9,19 +9,72 @@ import threading
 import time
 
 from stella.config import ROOT
-from stella.core import Stella, is_exit, is_own_echo, is_stop, status
+from stella.core import RESTART_LINE, Stella, is_exit, is_own_echo, is_stop, status
 
 REMOTE_LISTEN_SECONDS = 10.0   # after a remote press: how long she waits for you to start talking
 
 
-def read_stdin(events: queue.Queue) -> None:
-    """Lines typed in the terminal go into the event queue (in the background); ("eof", None) at the end."""
+def files_of(payload) -> dict:
+    """The files he attached to a message on her page (stella.web.WebText), as respond()'s keywords."""
+    files = getattr(payload, "attachments", None)
+    return {"attachments": files, "batch": getattr(payload, "batch", "")} if files else {}
+
+
+def regen_files(again) -> dict:
+    """respond()'s keywords for a Regenerate: the files on the message it's asking again, if any."""
+    return {"attachments": again[2], "batch": again[3]} if len(again) > 3 and again[2] else {}
+
+
+def read_stdin(events: queue.Queue, st: Stella | None = None) -> None:
+    """Lines typed in the terminal go into the event queue (in the background); ("eof", None) at the end.
+    Not in engine mode (st.console False): there's no console to type in, and an empty or closed stdin
+    would read as "eof" and close her. There, her page and the mic are the only ways in."""
+    if st is not None and not getattr(st, "console", True):
+        return
+
     def pump():
         for line in sys.stdin or ():
             events.put(("typed", line.strip()))
         events.put(("eof", None))
 
     threading.Thread(target=pump, daemon=True).start()
+
+
+def typed_answer(st: Stella, events: queue.Queue):
+    """For --text: waits up to `seconds` for his next typed line (terminal or web page), or None."""
+    def ask(seconds: float) -> str | None:
+        st.state("ready")
+        print("You: ", end="", flush=True)
+        deadline = time.monotonic() + seconds
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                print()
+                return None
+            try:
+                kind, payload = events.get(timeout=min(0.25, left))   # short waits keep Ctrl+C working
+            except queue.Empty:
+                continue
+            if kind == "eof":
+                print()
+                return None
+            if kind in ("typed", "web") and payload:
+                if kind == "web":
+                    print(payload)
+                return payload
+    return ask
+
+def leave(st: Stella, reason) -> None:
+    """The tray icon's Quit or Restart: the same sign-off as "goodbye". If she was cut off mid-reply
+    to leave, the log keeps what she actually said."""
+    if st.cut_info is not None:
+        info, st.cut_info = st.cut_info, None
+        st.settle_cut(info)
+    st.exit_reason = "restart" if reason == "restart" else "quit"
+    if reason == "engine":      # /api/quit from the program that started her: close quietly, no spoken goodbye
+        st.state("offline")
+        return
+    st.shutdown_line(RESTART_LINE if st.exit_reason == "restart" else None)
 
 
 def run_text(st: Stella, events: queue.Queue | None = None) -> None:
@@ -31,7 +84,7 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
     if toolbox is not None:
         toolbox.set_announcer(lambda text: events.put(("announce", text)))
 
-    read_stdin(events)
+    read_stdin(events, st)
     st.state("ready")
     print("You: ", end="", flush=True)
     try:
@@ -43,20 +96,35 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
             if kind == "eof":
                 print()
                 return
+            if kind == "quit":
+                print()
+                leave(st, payload)
+                return
             if kind == "announce":
                 st.announce(payload)
                 st.speaker.wait()
             elif kind == "listen":
                 status("(the mic is off in --text mode)")
+            elif kind == "chat":          # her page: open, start or delete a chat (between turns, never mid-reply)
+                st.chat_command(payload)
+            elif kind == "stop":          # her page's Stop button (the reply already stopped; nothing else to do)
+                pass
+            elif kind == "model":         # her page's model picker: switch brains between replies
+                st.switch_model(payload)
+            elif kind == "regen":         # her page's Regenerate: ask his last message again
+                again = st.take_regenerate()
+                if again:
+                    print(again[0])
+                    st.respond(again[0], time.perf_counter(), via=again[1], **regen_files(again))
             elif kind in ("typed", "web") and payload:
                 if kind == "web":
                     print(payload)
-                if is_exit(payload, st.name):
-                    st.shutdown_line()
+                if is_exit(payload, st.name) and not files_of(payload):
+                    st.sign_off(typed_answer(st, events))
                     return
-                st.respond(payload, time.perf_counter(), via="typed")
+                st.respond(payload, time.perf_counter(), via=getattr(payload, "via", "typed"), **files_of(payload))
             else:
-                continue
+                continue     # includes "mute" from the tray icon: no mic in --text mode
             st.state("ready")
             print("You: ", end="", flush=True)
     except KeyboardInterrupt:
@@ -99,9 +167,49 @@ def run_push_to_talk(st: Stella, stt) -> None:
             print()
             return
         if is_exit(user_text, st.name):
-            st.shutdown_line()
+            try:
+                st.sign_off(ptt_answer(mic, stt))
+            except KeyboardInterrupt:
+                print()
             return
         st.respond(user_text, t_heard)
+
+
+def ptt_answer(mic, stt):
+    """For --ptt: his answer the usual way (Enter then talk, or type it), or None if he doesn't start
+    within `seconds`. input() can't time out, so it runs on a helper thread."""
+    def ask(seconds: float) -> str | None:
+        started, box = threading.Event(), queue.Queue()
+
+        def one_turn() -> None:
+            try:
+                typed = input(f"[Enter] to talk, or type your answer ({seconds:g}s): ").strip()
+                started.set()
+                if typed:
+                    box.put(typed)
+                    return
+                print("  listening...")
+                audio = mic.record_utterance()
+                text = stt.transcribe(audio) if audio is not None else ""
+                if text:
+                    print(f"You: {text}")
+                box.put(text or None)
+            except Exception:       # EOF, a mic error...: no answer
+                box.put(None)
+
+        threading.Thread(target=one_turn, daemon=True, name="goodbye-answer").start()
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                return box.get(timeout=0.25)      # short waits keep Ctrl+C working on Windows
+            except queue.Empty:
+                pass
+            if not started.is_set() and time.monotonic() > deadline:
+                print()
+                return None
+            if time.monotonic() > deadline + 60:  # talking, but Whisper never came back
+                return None
+    return ask
 
 
 def setup_wake(cfg: dict, forced: str | None):
@@ -156,6 +264,9 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     show_ignored = bool(wcfg.get("show_ignored", False))
 
     mode, detector = setup_wake(cfg, forced_wake)
+    from stella.clap import clap_settings, make_clap
+    clap = make_clap(wcfg)
+    show_claps = bool(wcfg.get("show_claps", False))
     matcher = NameMatcher(wcfg.get("names") or [st.name])
     print("[boot] loading voice detector...")
     vad = load_vad()
@@ -170,7 +281,13 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         silence_seconds=float(cfg["audio"].get("silence_seconds", 0.6)),
         device=cfg["audio"].get("input_device"),
         early_seconds=early,
+        clap=clap,
     )
+    listener.clap_debug = show_claps
+    if clap is not None:
+        cs = clap_settings(wcfg)
+        print(f"[boot] clap wake: on (clap twice, {cs['gap'][0]:g} to {cs['gap'][1]:g} s apart; "
+              f"sensitivity {cs['label']}; never while she's talking)")
     ears = stt
     if early and stt is not None:
         from stella.stt import EarlyTranscriber
@@ -200,15 +317,18 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
     if toolbox is not None:  # timers etc. speak up between turns, never over a reply
         toolbox.set_announcer(lambda text: events.put(("announce", text)))
 
-    read_stdin(events)
+    read_stdin(events, st)
 
     if mode == "oww":
         how = f"say \"Hey {st.name}\" (wake word model: {detector.name})"
     else:
         how = f"say \"{st.name}, ...\" or \"Hey {st.name}, ...\" in one breath"
+    if clap is not None:
+        how += ", or clap twice"
     print(f"\n  Hands-free: {how}. Or just type and press Enter.\n")
-    st.bus.emit("mode", mode="hands-free", wake=mode,
-                hint=f"Say \"Hey {st.name}\"" if mode == "oww" else f"Say \"{st.name}\"")
+    hint = f"Say \"Hey {st.name}\"" if mode == "oww" else f"Say \"{st.name}\""
+    st.bus.emit("mode", mode="hands-free", wake=mode, clap=clap is not None,
+                hint=hint + (" or clap twice" if clap is not None else ""))
 
     def chime(kind: str) -> None:
         if sounds:
@@ -228,20 +348,84 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         listener.capture(timeout=seconds)
         st.state("listening", seconds=seconds)
 
-    def handle(text: str, t_heard: float, via: str = "voice") -> bool:
-        """Returns False when it's time to shut down."""
+    def answer(seconds: float) -> str | None:
+        """After "goodbye": listen for his answer to her one question, like a follow-up (spoken or
+        typed). None if he doesn't say anything."""
+        listen(seconds)
+        status(f"(listening for your answer for {seconds:g}s...)")
+        deadline = time.monotonic() + seconds + 60     # in case the mic never reports back
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    kind, payload = events.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                if kind == "eof":
+                    return None
+                if kind in ("typed", "web"):
+                    if not payload:
+                        continue
+                    if kind == "web":
+                        print(f"You (web): {payload}")
+                    return payload
+                if kind == "early":
+                    if hasattr(ears, "start"):
+                        ears.start(payload)
+                    continue
+                if kind == "timeout":
+                    if hasattr(ears, "clear"):
+                        ears.clear()
+                    return None
+                if kind == "listen":           # the page's mic button: tap again to send now
+                    if getattr(listener, "finish", None):
+                        listener.finish()
+                    continue
+                if kind == "remote":           # the keychain remote works for answering too
+                    if payload == "stop":
+                        return None
+                    if payload == "release":
+                        if getattr(listener, "finish", None):
+                            listener.finish()
+                        continue
+                    if payload == "talk" and hasattr(listener, "hold"):
+                        listener.hold(True)
+                    listen(seconds)
+                    continue
+                if kind in ("command", "segment"):
+                    text = ears.transcribe(payload)
+                    rest = matcher.match(text) if text else None
+                    if rest:                   # "Stella, yes" -> "yes"
+                        text = rest
+                    if text:
+                        print(f"You: {text}")
+                    return text or None
+                # anything else (a timer going off, the wake meter): she's on her way out
+            return None
+        finally:
+            listener.pause()                   # she doesn't hear her own next line
+            unhold()
+
+    def follow_up_window() -> None:
+        """After she answers, keep listening for a reply without her name (unless the mic is muted)."""
+        if st.muted:
+            go_idle()
+            return
+        listen(follow_up)
+        status(f"(listening for a follow-up for {follow_up:g}s...)")
+
+    def handle(text: str, t_heard: float, via: str = "voice", files: dict | None = None) -> bool:
+        """Returns False when it's time to shut down. files: what he attached on her page (files_of)."""
         listener.pause()
         unhold()
-        if is_exit(text, st.name):
-            st.shutdown_line()
+        if is_exit(text, st.name) and not files:
+            st.sign_off(answer)
             return False
         if barge:
             listener.speaking()      # he can cut in from here on
-        st.respond(text, t_heard, via=via)
+        st.respond(text, t_heard, via=via, **(files or {}))
         if st.cut_info is not None:  # he cut her off: the mic is already recording him
             return True
-        listen(follow_up)   # conversation mode: keep listening for a follow-up
-        status(f"(listening for a follow-up for {follow_up:g}s...)")
+        follow_up_window()  # conversation mode: keep listening for a follow-up
         return True
 
     go_idle()
@@ -254,11 +438,44 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
 
             if kind == "eof":
                 return
+            if kind == "quit":            # the tray icon's Quit or Restart
+                listener.pause()
+                leave(st, payload)
+                return
+            if kind == "mute":            # the tray icon's Mute mic (payload None = flip it)
+                st.set_muted(not st.muted if payload is None else bool(payload))
+                if st.cut_info is None:
+                    go_idle()
+                continue
             if kind in ("typed", "web"):
                 if payload and kind == "web":
                     print(f"You (web): {payload}")
-                if payload and not handle(payload, time.perf_counter(), via="typed"):
+                if payload and not handle(payload, time.perf_counter(), via=getattr(payload, "via", "typed"),
+                                          files=files_of(payload)):
                     return
+                continue
+
+            if kind == "model":           # her page's model picker: switch brains between replies
+                st.switch_model(payload)
+                continue
+
+            if kind == "chat":            # her page: open, start or delete a chat (between turns, never mid-reply)
+                st.chat_command(payload)
+                continue
+
+            if kind == "stop":            # her page's Stop button: she already stopped; stop listening too
+                if st.cut_info is not None:
+                    info, st.cut_info = st.cut_info, None
+                    st.settle_cut(info)
+                go_idle()
+                continue
+
+            if kind == "regen":           # her page's Regenerate: ask his last message again
+                again = st.take_regenerate()
+                if again:
+                    print(f"You (again): {again[0]}")
+                    if not handle(again[0], time.perf_counter(), via=again[1], files=regen_files(again)):
+                        return
                 continue
 
             if kind == "remote":   # the keychain remote (stella/remote.py): wake, talk, release, stop
@@ -307,6 +524,17 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                 status(f"(wake word {payload:.2f}) listening...")
                 continue
 
+            if kind == "clap":   # double clap (wake.clap): same as the wake word
+                chime("wake")
+                st.state("listening", seconds=5.0)
+                st.bus.emit("wake", score=1.0, via="clap")
+                status("(double clap) listening...")
+                continue
+
+            if kind == "clap_note":   # wake.show_claps: what the clap detector made of a sharp sound
+                status(f"(clap check: {payload})")
+                continue
+
             if kind == "near":
                 st.bus.emit("near", score=round(float(payload), 3), threshold=listener.wake_threshold)
                 status(f"(almost woke: {payload:.2f}, threshold is {listener.wake_threshold:.2f})")
@@ -338,7 +566,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                     listener.speaking()
                 st.resume(info)
                 if st.cut_info is None:
-                    listen(follow_up)
+                    follow_up_window()
                 continue
 
             if kind == "timeout":
@@ -362,7 +590,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                         listener.speaking()
                     st.resume(info)
                     if st.cut_info is None:
-                        listen(follow_up)
+                        follow_up_window()
                     continue
                 st.settle_cut(info)
                 rest = matcher.match(text)
@@ -371,7 +599,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                 if is_stop(text, st.name):
                     print(f"You: {text}")
                     status("(okay, quiet)")
-                    listen(follow_up)
+                    follow_up_window()
                     continue
 
             if kind == "segment":

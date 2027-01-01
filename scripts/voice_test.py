@@ -5,7 +5,7 @@
     python scripts/voice_test.py chatterbox --no-play    # just time it and save the WAVs
 
 Each engine uses its settings from config.yaml / config.local.yaml. WAVs are saved to
-data/voice_test/<engine>/ so you can replay them or send them to someone.
+her data folder (voice_test/<engine>/) so you can replay them or send them to someone.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+from stella.paths import current as data_folder  # noqa: E402  (her data folder: %APPDATA%\Stella on Windows)
 
 import stella.quiet  # noqa: E402,F401
 from dotenv import load_dotenv  # noqa: E402
@@ -74,7 +76,7 @@ def main() -> int:
             continue
         load = time.perf_counter() - t0
         print(f"  loaded in {load:.1f}s ({voice.sample_rate} Hz)")
-        out_dir = ROOT / "data" / "voice_test" / engine
+        out_dir = data_folder() / "voice_test" / engine
         out_dir.mkdir(parents=True, exist_ok=True)
         times, rtfs = [], []
         for i, line in enumerate(lines, 1):

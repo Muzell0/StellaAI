@@ -5,7 +5,7 @@ she does for a timer.
 
 - The LLM passes the time and the day as words ("7:30 am", "tomorrow"); the date math happens here
   in code, because small models are bad at working out what day "next Friday" is.
-- Alarms are saved to data/alarms.json (gitignored), so they survive a restart. One that came due
+- Alarms are saved to alarms.json in her data folder (never in git), so they survive a restart. One that came due
   while she was off is dropped, and the boot log says so.
 - One background thread checks the wall clock every few seconds instead of sleeping for hours, so an
   alarm still goes off on time after the laptop sleeps, or the clocks change for daylight saving.
@@ -45,7 +45,7 @@ _alarms: dict[int, _Alarm] = {}
 _lock = threading.Lock()
 _save_lock = threading.Lock()   # one write to alarms.json at a time (the tools and the clock thread both save)
 _next_id = 1
-_path: Path | None = None   # data/alarms.json, or None (tests, or no data folder): nothing saved
+_path: Path | None = None   # alarms.json in her data folder, or None (tests, or no data folder): nothing saved
 _ctx: Any = None            # the ToolContext whose announce() speaks the alarm
 _wake = threading.Event()   # set when the list changes, so the clock thread re-checks right away
 _thread: threading.Thread | None = None

@@ -18,6 +18,8 @@ state machine:
 
 It talks to the main loop through an events queue:
     ("wake", score)        wake word heard
+    ("clap", 2)            double clap heard (wake.clap; see stella/clap.py). Same as the wake word
+    ("clap_note", text)    what the clap detector made of a sharp sound (only with wake.show_claps)
     ("segment", audio)     name mode: someone said something (might be for her, might not)
     ("command", audio)     what you said after waking her, or a follow-up
     ("timeout", None)      woken (or follow-up window) but you didn't say anything
@@ -43,6 +45,11 @@ from .vad import FRAME, SAMPLE_RATE
 FRAME_SECONDS = FRAME / SAMPLE_RATE  # 0.032
 
 IDLE, CAPTURE, WAITING, SPEAKING = "idle", "capture", "waiting", "speaking"
+
+# Clap wake stays off while her own audio is reaching the speakers, or did in the last 0.6 s
+# (chimes, announcements, the tail end of a reply): the echo canceller's reference says so.
+HER_SOUND_LEVEL = 0.003      # RMS of what she's playing
+HER_SOUND_FRAMES = 60        # 10 ms frames
 
 
 class BargeRule:
@@ -147,9 +154,12 @@ class Segmenter:
 class Listener:
     def __init__(self, events: queue.Queue, vad, wake_detector=None, *, wake_threshold: float = 0.5,
                  vad_threshold: float = 0.5, silence_seconds: float = 0.6, device=None,
-                 near_threshold: float | None = None, early_seconds: float | None = None) -> None:
+                 near_threshold: float | None = None, early_seconds: float | None = None,
+                 clap=None) -> None:
         self.events = events
         self.wake = wake_detector              # None = name mode
+        self.clap = clap                       # stella.clap.ClapDetector, or None (clap wake off)
+        self.clap_debug = False                # pass the clap detector's notes on as ("clap_note", text)
         self.wake_threshold = wake_threshold
         self.near_threshold = near_threshold   # report almost-wakes at or above this (None = off)
         self._near_peak = 0.0
@@ -169,6 +179,9 @@ class Listener:
         self._recent: collections.deque = collections.deque(maxlen=24)   # (frame, speech prob)
         self._speakers_seen = None
         self._held_silence: float | None = None   # normal silence_seconds while hold-to-talk is held
+        # Muted (the tray icon): no wake word, no name check, no talking over her. Recording still
+        # works when you ask for it on purpose (the page's mic button, the remote).
+        self.muted = False
 
     # ------------------------------------------------------------------ control (main thread)
 
@@ -312,10 +325,41 @@ class Listener:
         for i in range(n):
             self._process_frame(data[i * FRAME:(i + 1) * FRAME])
 
+    def _her_sound(self) -> bool:
+        """Is she making any sound right now, or was she a moment ago? (Needs the echo canceller's
+        tap on her audio; without it the listener states alone keep claps away from her voice.)"""
+        ref = getattr(getattr(self.echo, "meter", None), "ref", None)
+        if not ref:
+            return False
+        recent = list(ref)[-HER_SOUND_FRAMES:]
+        return max(recent) > HER_SOUND_LEVEL
+
+    def _clap(self, frame: np.ndarray, state: str) -> bool:
+        """Feed the clap detector (in every state, so it always knows how loud the room is) and
+        wake her on a double clap. Only armed while she's idle and silent. Lock held."""
+        armed = state == IDLE and not self._her_sound()
+        woke = self.clap.feed(frame, armed=armed) and armed
+        notes = self.clap.notes
+        while notes:
+            note = notes.popleft()
+            if self.clap_debug:
+                self.events.put(("clap_note", note))
+        if not woke:
+            return False
+        if self.wake is not None:
+            self.wake.reset()
+        self._near_peak = 0.0
+        self.state = CAPTURE
+        self.seg.reset(timeout=5.0)            # just like "Hey Stella": what he says next is the command
+        self.events.put(("clap", 2))
+        return True
+
     def _process_frame(self, frame: np.ndarray) -> None:
         with self._lock:
             state = self.state
-            if state == WAITING:
+            if self.clap is not None and not self.muted and self._clap(frame, state):
+                return
+            if state == WAITING or (self.muted and state in (IDLE, SPEAKING)):
                 return
 
             if state == SPEAKING:

@@ -3,7 +3,7 @@
     python scripts/transcribe_videos.py "C:\\Users\\you\\Downloads\\some videos.zip"
     python scripts/transcribe_videos.py "C:\\Users\\you\\Downloads\\some folder"
 
-Writes data/transcripts/<name>.md: every video's title (from its filename) and what's said in it,
+Writes transcripts/<name>.md in her data folder: every video's title (from its filename) and what's said in it,
 in order. Handy for learning from videos you save: hand the transcript to Stella (or to Claude).
 Uses the Whisper model and device from your config (GPU if you have one). Videos are only read.
 """
@@ -21,6 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+from stella.paths import current as data_folder  # noqa: E402  (her data folder: %APPDATA%\Stella on Windows)
 
 VIDEO = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".mp3", ".m4a", ".wav"}
 
@@ -100,7 +102,7 @@ def main() -> int:
 
         print(f"Transcribing {len(videos)} videos...")
         doc = transcribe_all(videos, transcribe, src.stem)
-        out_dir = ROOT / "data" / "transcripts"
+        out_dir = data_folder() / "transcripts"
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{src.stem}.md"
         out.write_text(doc, encoding="utf-8")

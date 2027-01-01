@@ -35,7 +35,7 @@ DEFAULTS = {
     "max_results": 5,           # search results she reads out
     "search_url": "https://html.duckduckgo.com/html/?q={query}",
     "allow_local": False,       # True lets her open pages on this PC or your home network
-    "screenshot_folder": "",    # empty = data/screenshots
+    "screenshot_folder": "",    # empty = screenshots in her data folder
 }
 
 INSTALL_HINT = ("web browsing needs Playwright. In Stella's venv run: pip install playwright, "

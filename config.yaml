@@ -25,6 +25,11 @@ llm:
   num_ctx: 8192                # how much conversation she can hold at once (her prompt alone is ~3.4k). Uses GPU memory.
   style_notes: true            # per-reply nudges when she overuses a nickname, opener, catchphrase, or topic
   keep_alive: 30m              # how long Ollama keeps the model in VRAM after the last message (-1 = forever)
+  vram_reserve_mb: 2500        # model picker: graphics memory kept free for her ears, voice and the conversation
+                               #   when it judges whether a model fits (fits / tight / too big)
+  # Picking a model on her page saves it in her data folder (settings.json) and it sticks after a restart.
+  # Which one she boots with: llm.model in config.local.yaml if you set it there, else your pick on the
+  # page, else llm.model above. See docs/MODELS_AND_FILES.md
 
 stt:
   # tiny.en / base.en / small.en / medium.en / distil-large-v3 / large-v3
@@ -67,6 +72,11 @@ wake:
   show_ignored: false             # name check: print things it heard that weren't for her (handy for testing)
   barge_in: auto                  # talk over her and she stops to listen. auto: works out speakers vs headphones
                                   # by itself (echo canceller: pip install livekit). off: she can't be cut off
+  clap: false                     # clap twice to wake her (like saying "Hey Stella" and waiting for the chime). Opt-in
+  clap_sensitivity: medium        # low / medium / high, or a number from 0 (strictest) to 1 (easiest)
+  clap_gap_seconds: [0.15, 0.8]   # how far apart the two claps can be. Three or more claps never count
+  clap_cooldown_seconds: 2        # after a clap wake, ignore claps this long
+  show_claps: false               # print every sharp sound she hears and whether it counted as a clap (for tuning)
 
 vad:
   threshold: 0.5                  # how sure the voice detector must be that it's speech (0 to 1)
@@ -123,8 +133,8 @@ tools:
     # (anything in your Start Menu, like Discord or Roblox Studio, already works without an alias)
   pulsar:                                 # Pulsar, your music player: "play X", pause, skip, what's playing, volume
     enabled: false                        # off by default. Turn on in config.local.yaml
-    url: http://127.0.0.1:8765            # Pulsar's address (host and port from pulsar.toml)
-                                          # Her own page also defaults to 8765: running both on one PC? set web.port: 8766
+    url: http://127.0.0.1:8765            # Pulsar's address (host and port from pulsar.toml). Pulsar keeps 8765,
+                                          # her own page uses 8766, so both run on one PC as they are
     token_env: PULSAR_TOKEN               # only if Pulsar runs on another PC with a token: PULSAR_TOKEN=... in .env
   browse:                                 # read-only web browsing (hidden Chromium): she reads pages, never fills or clicks anything
     timeout_seconds: 15                   # longest she waits for one page
@@ -133,7 +143,7 @@ tools:
     max_results: 5                        # search results she reads out
     search_url: https://html.duckduckgo.com/html/?q={query}
     allow_local: false                    # true lets her open pages on this PC or your home network
-    screenshot_folder: ""                 # empty = data/screenshots (never pushed)
+    screenshot_folder: ""                 # empty = screenshots in her data folder (never pushed)
   weather:                                # weather from Open-Meteo (free, no API key): only the place name goes out
     location: ""                          # your home city, used when you don't name one. Put it in config.local.yaml,
                                           # not here (like "Chicago" or "Springfield, IL", or "39.78, -89.65")
@@ -151,24 +161,51 @@ knowledge:
                                   # she notices new files by herself and can search them. Read-only. Empty = off
   watch_name: Drop folder         # what she calls it ("I found it in your Drop folder")
   watch_seconds: 10               # how often she checks it for new files
+  semantic: auto                  # meaning search on top of keyword search ("looking after my car" finds your
+                                  # tire rotation note). auto = only if Ollama already has embed_model (nothing
+                                  # is ever downloaded for you; to turn it on: ollama pull nomic-embed-text).
+                                  # on = same, but says clearly at boot if the model is missing. off = keywords only
+  embed_model: nomic-embed-text   # the Ollama embedding model (small, ~270 MB). Cached in her data folder (embeddings/)
+  semantic_min_score: 0.5         # how alike (0 to 1) a section must be to count as a meaning match
 
 memory:
-  conversations: true             # keep a private log of your chats (data/conversations, never pushed) and let her search it
+  conversations: true             # keep a private log of your chats (conversations/ in her data folder, never pushed) and let her search it
   resume_hours: 6                 # restart within this many hours and she picks up where you left off (0 = always start fresh)
+  chats: true                     # her page keeps separate chats (sidebar: new, rename, delete, search), saved in chats/ in her data folder
   session_gap_hours: 2            # "save tonight's chat as a note": a break longer than this starts a new sitting
+  goodbye_offer_turns: 6          # say goodbye after at least this many exchanges this sitting and she offers to save
+                                  # the chat as a vault note first (only if nothing was saved yet). 0 = never offer.
+  goodbye_answer_seconds: 10      # how long she waits for your yes before she just signs off
   vault_saves: ask                # ask = she offers to save things to your vault and waits for a yes
                                   # auto = she decides herself and tells you. off = she never writes to your vault.
   vault_folder: Stella            # the ONLY folder she ever writes in (inside your first knowledge source)
-  facts: true                     # "remember that I lift on Mondays": short facts about you in data/facts.md (never pushed),
+  facts: true                     # "remember that I lift on Mondays": short facts about you in facts.md in her data folder,
                                   # added to her prompt so she just knows them. Edit that file by hand any time.
   max_facts: 40                   # cap, so they never crowd out the conversation (~1,000 tokens at most)
+
+attachments:                      # files you attach to a message on her page. She only reads them, never runs them
+  max_file_mb: 20                 # biggest file she takes
+  max_files: 5                    # most files in one message
+  max_chars: 24000                # text she reads from one file (the rest is cut, and she's told it was cut)
+  save: true                      # keep a copy in her data folder (attachments/) so the chat can show it later
 
 web:
   enabled: true                   # Stella's page in your browser (hands-free mode)
   host: 127.0.0.1                 # 127.0.0.1 = this computer only. Don't change unless you know why.
-  port: 8765
-  open_browser: true              # open the page automatically when Stella boots
+  port: 8766                      # her own port (Pulsar keeps 8765). web.port in config.local.yaml still wins
+  open_as: auto                   # how her page opens when she starts: window (her own app window, no address bar;
+                                  # Edge or Chrome app mode), browser (a normal tab) or none. auto = window on
+                                  # Windows, browser elsewhere. --window / --browser / --no-browser pick once
+  open_browser: true              # the old switch: false = open nothing on start (only while open_as is auto)
   theme: eye                      # eye, ascii (black hole in text) or space. Press T on the page to switch.
+  phone_access: false             # open her page on your phone over Tailscale (type to her, read her replies).
+                                  # On: this PC still needs no key; Tailscale devices need the key; everything else is refused.
+  phone_token: ""                 # required for phone_access. Make one: python scripts/phone_token.py, put it in
+                                  # config.local.yaml (or STELLA_PHONE_TOKEN in .env). Never commit it.
+
+tray:                             # her icon by the clock: open her page, mute the mic, show/hide the console, restart, quit
+  enabled: auto                   # auto = on for Windows, off elsewhere. true / false to choose. --no-tray skips it once
+  hide_console: false             # true = hide her console window once the icon is up (the icon's menu brings it back)
 
 remote:                           # keychain remote (ESP32 button): wake / hold-to-talk / stop. See hardware/esp32_remote/
   enabled: false                  # off by default

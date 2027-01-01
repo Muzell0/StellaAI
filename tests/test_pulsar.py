@@ -240,7 +240,7 @@ def test_token_goes_in_the_header_from_env(monkeypatch):
 
 
 def test_something_else_on_the_port_is_called_out():
-    """Like Stella's own page answering on 8765 instead of Pulsar."""
+    """Like another app answering on Pulsar's port instead of Pulsar."""
 
     class NotPulsar(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -270,8 +270,13 @@ def test_boot_check_and_port_clash(fake):
     assert pulsar.check({"pulsar": {"url": fake.url}}).startswith("connected to Pulsar 0.9.8")
     assert "not running" in pulsar.check({"pulsar": {"url": f"http://127.0.0.1:{free_port()}"}})
     on = {"enabled": True, "url": "http://127.0.0.1:8765"}
-    assert "web.port: 8766" in pulsar.port_clash({"tools": {"pulsar": on}, "web": {"port": 8765}})
+    # Pulsar keeps 8765 and her page defaults to 8766: no clash out of the box
+    assert pulsar.port_clash({"tools": {"pulsar": on}, "web": {}}) is None
     assert pulsar.port_clash({"tools": {"pulsar": on}, "web": {"port": 8766}}) is None
+    # only if he sets them equal: his web.port on Pulsar's port, or Pulsar moved onto hers
+    assert "take web.port out of config.local.yaml" in pulsar.port_clash({"tools": {"pulsar": on}, "web": {"port": 8765}})
+    moved = {**on, "url": "http://localhost:8766"}
+    assert "put Pulsar back on 8765" in pulsar.port_clash({"tools": {"pulsar": moved}, "web": {}})
     assert pulsar.port_clash({"tools": {"pulsar": on}, "web": {"enabled": False}}) is None
     assert pulsar.port_clash({"tools": {"pulsar": {**on, "url": "http://192.168.1.9:8765"}}, "web": {}}) is None
     assert pulsar.port_clash({"tools": {"pulsar": {**on, "enabled": False}}, "web": {}}) is None

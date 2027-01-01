@@ -2,10 +2,10 @@
 
 Two parts:
 
-1. Conversation log (always on, private). Every exchange is written to data/conversations/:
+1. Conversation log (always on, private). Every exchange is written to conversations/ in her data folder:
    - YYYY-MM-DD.md     readable transcripts she can search later ("what did I say about the NAS?")
    - YYYY-MM-DD.jsonl  the same turns, so a restart within a few hours picks up where you left off
-   data/ is gitignored: this never leaves your computer.
+   Her data folder (stella/paths.py) is never in git: this never leaves your computer.
 
 2. Vault saves (optional). She can turn something worth keeping into a new note in your vault.
    She only ever CREATES notes, and only inside her own folder (Stella/ by default). She never
@@ -15,12 +15,14 @@ Two parts:
    - off:  she never writes to your vault
 
 3. Facts about you (optional, on by default). "Remember that I lift on Mondays" becomes one line in
-   data/facts.md, and every line there goes into her prompt, so she just knows it from then on.
+   facts.md, and every line there goes into her prompt, so she just knows it from then on.
    It's a plain list you can edit by hand. Capped (memory.max_facts) so it never crowds out the
-   conversation. Like everything in data/, it never leaves your computer.
+   conversation. Like everything in her data folder, it never leaves your computer.
 """
 
 from __future__ import annotations
+
+from stella import busy
 
 import json
 import os
@@ -57,6 +59,7 @@ class ConversationLog:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.search_index = KnowledgeBase([{"name": "conversations", "path": str(self.folder)}])
 
+    @busy.marks_saving
     def add(self, user_text: str, reply: str, tools: list | None = None, when: float | None = None) -> None:
         when = time.time() if when is None else when
         dt = datetime.fromtimestamp(when)
@@ -159,6 +162,7 @@ class VaultWriter:
         self.hub_name = safe_title(hub)
         self.folder_name = self.dir.name
 
+    @busy.marks_saving
     def save(self, title: str, content: str, tags: list[str] | None = None, when: float | None = None) -> Path:
         dt = datetime.fromtimestamp(time.time() if when is None else when)
         day = dt.strftime("%Y-%m-%d")
@@ -180,6 +184,21 @@ class VaultWriter:
         path.write_text(text, encoding="utf-8")
         self._add_to_hub(path.stem)
         return path
+
+    def saved_since(self, start: float) -> bool:
+        """Has she saved a note in her folder since `start` (a timestamp)? Looks at the files, so it
+        still knows after a restart. Her hub note doesn't count (it changes with every save)."""
+        try:
+            notes = [p for p in self.dir.glob("*.md") if p.stem != self.hub_name]
+        except OSError:
+            return False
+        for p in notes:
+            try:
+                if p.stat().st_mtime >= start:
+                    return True
+            except OSError:
+                continue
+        return False
 
     def _add_to_hub(self, stem: str) -> None:
         hub = self.dir / f"{self.hub_name}.md"
@@ -230,14 +249,14 @@ def clean_fact(text: str) -> str:
 
 
 class FactStore:
-    """Short facts about him, one per line in a markdown file (data/facts.md).
+    """Short facts about him, one per line in a markdown file (facts.md in her data folder).
 
     The file is the source of truth: she re-reads it whenever it changes, so editing it by hand
     works, even while she's running."""
 
     HEADER = ("# What Stella remembers about you\n\n"
               "One fact per line, each starting with \"- \". Edit or delete lines any time; she picks up\n"
-              "changes on her next reply. This file stays on your computer (data/ is never pushed).\n\n")
+              "changes on her next reply. This file stays on your computer (her data folder is never pushed).\n\n")
 
     def __init__(self, path: Path, max_facts: int = 40) -> None:
         self.path = Path(path)
@@ -264,6 +283,7 @@ class FactStore:
             self._stamp = stamp
         return list(self._facts)
 
+    @busy.marks_saving
     def _write(self, facts: list[str]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -359,6 +379,16 @@ class Memory:
             self.mode = "off"
         self.pending: tuple[str, str, list] | None = None   # ask mode: the note waiting for a yes
         self.pending_turn = -99                               # ...valid only for his very next message
+        self.saved_at: list[float] = []                       # when she saved notes while running
+
+    def note_saved(self, when: float | None = None) -> None:
+        self.saved_at.append(time.time() if when is None else when)
+
+    def saved_since(self, start: float) -> bool:
+        """Did anything get saved to the vault since `start`? (This run, or a note file that new.)"""
+        if any(t >= start for t in self.saved_at):
+            return True
+        return self.writer is not None and self.writer.saved_since(start)
 
     def hidden_tools(self) -> set[str]:
         hide = set()
