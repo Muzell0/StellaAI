@@ -326,6 +326,8 @@ knowledge:
 
 ## Configuration
 
+Picking her model on the page, and attaching files to a message: [docs/MODELS_AND_FILES.md](docs/MODELS_AND_FILES.md).
+
 Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch:
 
 | Setting | What it does |
