@@ -3,10 +3,12 @@
     <data>/chats/<id>.json     one chat: id, title, created, updated, messages
     <data>/chats/state.json    which chat was open last (so a restart can reopen it)
 
-A message is {"id", "role", "text", "time", "via", "tools", "cut"}:
+A message is {"id", "role", "text", "time", "via", "tools", "cut", "files", "batch"}:
 - role: "user" (him), "assistant" (her reply) or "announce" (a timer or alarm she spoke up about)
 - via:  "voice", "typed" or "phone" (how he said it)
 - tools: the tools she used for that reply (name, args, a short result), for the chips on her page
+- files, batch: the files he attached to that message (name, kind, size, mime) and the id of their saved
+  folder under <data>/attachments, so the page can show them again
 
 Two classes:
 - ChatStore keeps the files. Every write is atomic (a temp file, then a rename), so a crash mid-write
@@ -89,6 +91,27 @@ def _tools(tools) -> list[dict]:
         out.append({"name": str(name or ""), "args": args if isinstance(args, dict) else {},
                     "result": str(result or "")[:TOOL_RESULT_CHARS]})
     return out
+
+
+def _files(files) -> list[dict]:
+    """What a message keeps about the files he attached: name, kind, size and mime, nothing else."""
+    out = []
+    for f in files or []:
+        if not isinstance(f, dict) or not f.get("name"):
+            continue
+        out.append({"name": str(f["name"])[:200], "kind": str(f.get("kind") or ""),
+                    "size": int(f.get("size") or 0), "mime": str(f.get("mime") or "")})
+    return out[:20]
+
+
+def with_files(text: str, files) -> str:
+    """His words as her memory keeps them when he attached files: the words, then "[attached: a, b]".
+    Matches what Brain.stream_reply remembers (stella.attachments.history_marker)."""
+    names = [str(f.get("name")) for f in files or [] if isinstance(f, dict) and f.get("name")]
+    if not names:
+        return text
+    marker = f"[attached: {', '.join(names)}]"
+    return f"{text}\n{marker}" if str(text or "").strip() else marker
 
 
 def _snippet(text: str, query_words: list[str], width: int = 140) -> str:
@@ -217,7 +240,7 @@ class ChatStore:
                 m = msgs[i]
                 nxt = msgs[i + 1] if i + 1 < len(msgs) else None
                 if m.get("role") == "user" and nxt is not None and nxt.get("role") == "assistant" and nxt.get("text"):
-                    out += [{"role": "user", "content": m.get("text", "")},
+                    out += [{"role": "user", "content": with_files(m.get("text", ""), m.get("files"))},
                             {"role": "assistant", "content": nxt.get("text", "")}]
                     i += 2
                     continue
@@ -290,8 +313,9 @@ class ChatStore:
             return self.summary(chat)
 
     def add(self, chat_id: str, role: str, text: str, via: str = "", tools=None, cut: bool = False,
-            when: float | None = None, name: str = "") -> dict | None:
-        """Add one message. The chat's first message from him titles it (unless he renamed it)."""
+            when: float | None = None, name: str = "", files=None, batch: str = "") -> dict | None:
+        """Add one message. The chat's first message from him titles it (unless he renamed it); a message
+        that's only files takes its title from the first file's name."""
         when = time.time() if when is None else when
         with self._lock:
             self._load()
@@ -306,11 +330,17 @@ class ChatStore:
                 msg["tools"] = used
             if cut:
                 msg["cut"] = True
+            attached = _files(files)
+            if attached:
+                msg["files"] = attached
+                if batch:
+                    msg["batch"] = str(batch)[:40]
             chat["next"] += 1
             chat["messages"].append(msg)
             chat["updated"] = when
             if role == "user" and not chat.get("custom_title") and chat["title"] == NEW_TITLE:
-                chat["title"] = auto_title(text, name)
+                chat["title"] = auto_title(text if str(text or "").strip() or not attached
+                                           else attached[0]["name"], name)
             self._save(chat)
             return dict(msg)
 
@@ -338,9 +368,10 @@ class ChatStore:
                 self.log(f"[chats] couldn't delete a chat file: {e}")
             return True
 
-    def drop_last_exchange(self, chat_id: str) -> tuple[str, str] | None:
+    def drop_last_exchange(self, chat_id: str, with_files: bool = False) -> tuple | None:
         """Take his last message and everything after it off the end of a chat (for Regenerate).
-        Returns (what he said, how he said it), or None if there's nothing to redo."""
+        Returns (what he said, how he said it), or None if there's nothing to redo. with_files adds a
+        third item: {"files": [...], "batch": id} for the files he had attached (empty when none)."""
         with self._lock:
             self._load()
             chat = self._chats.get(chat_id)
@@ -353,7 +384,10 @@ class ChatStore:
             user = msgs[idx]
             del msgs[idx:]
             self._save(chat)
-            return str(user.get("text", "")), str(user.get("via", "typed"))
+            got = str(user.get("text", "")), str(user.get("via", "typed"))
+            if with_files:
+                return got + ({"files": list(user.get("files") or []), "batch": str(user.get("batch") or "")},)
+            return got
 
     def set_active(self, chat_id: str | None) -> None:
         self._write_state({"active": chat_id})
@@ -369,6 +403,7 @@ class ChatSession:
         self.store, self.brain, self.name = store, brain, name
         self.bus = bus
         self.active: str | None = None
+        self.regen_files: dict = {}    # Regenerate: the files on the message it's asking again ({"files", "batch"})
 
     @property
     def turns(self) -> int:
@@ -435,12 +470,14 @@ class ChatSession:
             self.store.set_active(self.active)
         return self.active
 
-    def record(self, user_text: str, reply: str, tools=None, via: str = "typed", cut: bool = False) -> None:
-        """One finished turn: his message and her reply (which may be empty if she drew a blank)."""
-        if not (user_text or "").strip():
+    def record(self, user_text: str, reply: str, tools=None, via: str = "typed", cut: bool = False,
+               files=None, batch: str = "") -> None:
+        """One finished turn: his message (and any files he attached) and her reply (which may be empty if
+        she drew a blank)."""
+        if not (user_text or "").strip() and not files:
             return
         chat_id = self._ensure()
-        self.store.add(chat_id, "user", user_text, via=via or "typed", name=self.name)
+        self.store.add(chat_id, "user", user_text, via=via or "typed", name=self.name, files=files, batch=batch)
         if reply or cut:
             self.store.add(chat_id, "assistant", reply or "", tools=tools, cut=cut)
         self._emit("chats", active=chat_id)
@@ -457,16 +494,17 @@ class ChatSession:
         run again. Returns (what he said, how), or None when there's no reply to redo."""
         if self.active is None:
             return None
-        got = self.store.drop_last_exchange(self.active)
+        got = self.store.drop_last_exchange(self.active, with_files=True)
         if got is None:
             return None
-        text = got[0]
+        text, via, self.regen_files = got
+        remembered = with_files(text, self.regen_files.get("files"))
         h = getattr(self.brain, "history", None)
-        if h is not None and len(h) >= 2 and h[-2].get("role") == "user" and h[-2].get("content") == text \
+        if h is not None and len(h) >= 2 and h[-2].get("role") == "user" and h[-2].get("content") in (text, remembered) \
                 and h[-1].get("role") == "assistant":
             del h[-2:]
         self._emit("chat", **self.current())
-        return got
+        return text, via
 
     def rename(self, chat_id: str, title: str) -> bool:
         """Safe from any thread (it only changes the title)."""

@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stella</title>
+<!-- Installable: Add to Home Screen opens her full screen, with her own icon. The manifest and icons sit behind
+     the same access check as the page, so the manifest is fetched with the phone's cookie. -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#020206">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stella">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3CclipPath id='t'%3E%3Crect width='32' height='32' rx='8'/%3E%3C/clipPath%3E%3Cg clip-path='url%28%23t%29'%3E%3Crect width='32' height='32' fill='%232a1638'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23ffb36b' opacity='.25'/%3E%3Cpath d='M16 5Q17.2 13.6 24 16Q17.2 18.4 16 27Q14.8 18.4 8 16Q14.8 13.6 16 5Z' fill='%23fff1c9'/%3E%3Ccircle cx='16' cy='49' r='30' fill='%230a0614' stroke='%23ffcf8a' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E">
 <!-- No web fonts or CDNs: her page works offline. The fonts below are used if they're installed, else system ones. -->
 <style>
@@ -12,7 +21,7 @@
    slow and dim while she waits, cool light while she listens, a fast swirl while she thinks, and a
    pulse that follows her voice while she talks.
    LAYOUT: full-bleed WebGL; glass HUD top-left; chat panel docked right (bottom sheet on phones); hint chips bottom. */
-:root{color-scheme:dark;--bg:#020206;--ink:#ece9ff;--mute:rgba(236,233,255,.62);--line:rgba(236,233,255,.12);--glass:rgba(10,10,22,.62);--hot:#ffb36b;--cool:#a9c8ff;--panel:min(540px,calc(100vw - 24px));--side:0px;--sidew:272px}
+:root{color-scheme:dark;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--bg:#020206;--ink:#ece9ff;--mute:rgba(236,233,255,.62);--line:rgba(236,233,255,.12);--glass:rgba(10,10,22,.62);--hot:#ffb36b;--cool:#a9c8ff;--panel:min(540px,calc(100vw - 24px));--side:0px;--sidew:272px}
 body.docked{--side:calc(var(--sidew) + 12px)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.55 Sora,system-ui,sans-serif;overflow:hidden}
@@ -59,7 +68,7 @@ button,textarea{font:inherit;color:inherit}
 #caption p{margin:6px 0 0;color:var(--mute);font-size:13px;text-shadow:0 0 12px #000}
 
 /* ---- chat panel */
-#chat{position:fixed;top:12px;right:12px;bottom:12px;width:var(--panel);z-index:6;display:flex;flex-direction:column;padding:0;overflow:hidden}
+#chat{position:fixed;top:calc(12px + var(--sat));right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:var(--panel);z-index:6;display:flex;flex-direction:column;padding:0;overflow:hidden}
 #chathead{display:flex;align-items:center;gap:10px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
 #chathead h1{font:italic 400 30px/1 "Instrument Serif",Georgia,serif;margin:0}
 #chathead small{margin-left:auto;color:var(--mute);font-size:12px}
@@ -104,7 +113,7 @@ a.tool.note:hover{background:rgba(255,179,107,.16)}
 #toast.show{opacity:1}
 
 /* ---- chats: the sidebar (docked on wide screens, a slide-over drawer otherwise) */
-#side{position:fixed;left:12px;top:12px;bottom:12px;width:var(--sidew);z-index:9;display:flex;flex-direction:column;padding:0;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+#side{position:fixed;left:calc(12px + var(--sal));top:calc(12px + var(--sat));bottom:calc(12px + var(--sab));width:var(--sidew);z-index:9;display:flex;flex-direction:column;padding:0;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
 body:not(.docked) #side{transform:translateX(calc(-100% - 24px))}
 body:not(.docked).drawer #side{transform:none;box-shadow:0 0 60px rgba(0,0,0,.6)}
 #scrim{position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.45);display:none}
@@ -230,17 +239,87 @@ body.ascii #search,body.ascii .ci,body.ascii .ci>button.open,body.ascii .icon,bo
 
 @media(max-width:860px){
   :root{--panel:calc(100vw - 16px)}
-  #side{left:0;top:0;bottom:0;width:min(86vw,320px);border-radius:0 16px 16px 0}
-  #hud{left:8px;top:8px;padding:12px 14px 8px;max-height:30vh;width:auto;right:8px}
+  #side{left:0;top:0;bottom:0;width:min(86vw,320px);border-radius:0 16px 16px 0;padding-top:var(--sat);padding-bottom:var(--sab)}
+  #hud{left:calc(8px + var(--sal));top:calc(8px + var(--sat));padding:12px 14px 8px;max-height:30vh;width:auto;right:8px}
   #hello{font-size:28px}
   #hud .sec,#hud .stats{display:none}
   #status{margin-bottom:4px}
-  #chat{top:auto;height:52vh;left:8px;right:8px;bottom:8px;width:auto}
+  #chat{top:auto;height:52vh;left:calc(8px + var(--sal));right:calc(8px + var(--sar));bottom:calc(8px + var(--sab));width:auto}
+  #conn{display:none}
+  #modelBtn .mname{max-width:34vw}
   #hints{display:none}
   #toast{left:50%}
 }
+@media(max-width:860px) and (display-mode:standalone){#chat{height:calc(72vh - var(--sab))}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
 .cutoff { opacity: .5; font-size: .8em; letter-spacing: .04em; }
+
+/* ---- model picker (in the chat header; the menu floats above everything) */
+#modelBtn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;font-size:12px;margin-left:6px;max-width:260px}
+#modelBtn .mname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+#modelBtn svg{width:12px;height:12px;flex:none}
+.fit{font:600 10px/1 Sora,sans-serif;letter-spacing:.04em;text-transform:uppercase;border-radius:999px;padding:3px 6px;flex:none;border:1px solid transparent;font-style:normal}
+.fit:empty{display:none}
+.fit.fits{color:#9fe6b0;border-color:rgba(159,230,176,.35);background:rgba(159,230,176,.08)}
+.fit.tight{color:#ffd08a;border-color:rgba(255,208,138,.35);background:rgba(255,208,138,.08)}
+.fit.too_big{color:#ff9a9a;border-color:rgba(255,154,154,.35);background:rgba(255,154,154,.08)}
+.fit.unknown,.fit.warm{color:var(--mute);border-color:var(--line)}
+.fit.warm::before{content:"";display:inline-block;width:7px;height:7px;margin-right:4px;border-radius:50%;border:1.5px solid var(--hot);border-right-color:transparent;animation:spin .8s linear infinite;vertical-align:-1px}
+#modelMenu{position:fixed;z-index:30;width:min(380px,calc(100vw - 16px));max-height:min(70vh,560px);overflow-y:auto;padding:8px;scrollbar-width:thin;box-shadow:0 20px 60px rgba(0,0,0,.6);background:rgba(10,10,22,.94)}
+#modelMenu h5{margin:8px 8px 6px;font:600 11px Sora,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+#modelMenu .mstat{margin:4px 8px 8px;font-size:13px;color:var(--mute)}
+#modelMenu .mstat.bad{color:#ffd0d0}
+.mrow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px;cursor:pointer;color:var(--ink);font:inherit}
+.mrow:hover:not(:disabled),.mrow:focus-visible{background:rgba(255,255,255,.07);outline:none}
+.mrow:disabled{cursor:default;opacity:.55}
+.mrow.on{box-shadow:inset 2px 0 0 var(--hot);background:rgba(255,179,107,.07)}
+.mrow .mi{flex:1;min-width:0}
+.mrow .mn{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .mm{display:block;font-size:12px;color:var(--mute)}
+.caps{display:inline-flex;gap:4px;flex:none;color:var(--mute)}
+.caps svg{width:14px;height:14px}
+.sugg{padding:8px;border-top:1px solid var(--line)}
+.sugg:first-of-type{border-top:0}
+.sugg .sn{display:flex;align-items:center;gap:6px;font-size:14px}
+.sugg p{margin:2px 0 6px;font-size:12px;color:var(--mute)}
+.cmd{display:flex;align-items:center;gap:6px}
+.cmd code{flex:1;font:12px/1.4 "JetBrains Mono",Consolas,monospace;background:rgba(0,0,0,.4);border:1px solid var(--line);border-radius:8px;padding:5px 8px;overflow-x:auto;white-space:nowrap;user-select:all}
+.cmd button{flex:none;min-height:28px;padding:3px 10px;font-size:12px}
+
+/* ---- attachments: the paperclip, chips waiting above the input, files on a message, the drop zone */
+#attach{width:42px;height:42px;min-height:42px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
+#attach svg{width:18px;height:18px}
+#chips{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 0;border-top:1px solid var(--line);max-height:30vh;overflow-y:auto}
+#chips:empty{display:none}
+#chips:not(:empty)+#compose{border-top:0}
+.chip{display:flex;align-items:center;gap:8px;max-width:100%;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:5px 6px 5px 5px;font-size:13px}
+.chip .th{width:36px;height:36px;border-radius:8px;flex:none;object-fit:cover;background:rgba(255,255,255,.06);display:grid;place-items:center;color:var(--mute)}
+.chip .th svg{width:16px;height:16px}
+.chip .cn{display:flex;flex-direction:column;min-width:0;max-width:220px}
+.chip .cn b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip .cn small{color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.note{border-color:rgba(255,208,138,.4)}
+.chip.note .cn small{color:#ffd08a}
+.chip.bad{border-color:rgba(255,122,122,.45);background:rgba(255,122,122,.08)}
+.chip.bad .cn small{color:#ffb0b0;white-space:normal}
+.chip.up{opacity:.65}
+.chip.up .th::after{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--hot);border-right-color:transparent;animation:spin .8s linear infinite}
+.chip .x{width:26px;height:26px;border:0;border-radius:50%;background:none;color:var(--mute);cursor:pointer;flex:none;display:grid;place-items:center}
+.chip .x:hover{background:rgba(255,255,255,.1);color:var(--ink)}
+.chip .x svg{width:12px;height:12px}
+.mfiles{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;justify-content:flex-end}
+.mfile{display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px;color:var(--ink);text-decoration:none;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:10px;padding:4px 8px}
+.mfile:hover{border-color:var(--hot)}
+.mfile span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.mfile svg{width:14px;height:14px;flex:none;color:var(--mute)}
+.mfile.pic{padding:0;border-radius:10px;overflow:hidden}
+.mfile.pic img{display:block;max-width:180px;max-height:140px;object-fit:cover}
+#drop{position:absolute;inset:0;z-index:7;display:none;place-items:center;text-align:center;background:rgba(10,10,22,.88);border:2px dashed var(--hot);border-radius:16px;font:italic 400 26px/1.2 "Instrument Serif",Georgia,serif;pointer-events:none}
+#drop small{display:block;font:13px Sora,system-ui,sans-serif;color:var(--mute);margin-top:6px}
+#chat.dragging #drop{display:grid}
+body.ascii .chip,body.ascii .mfile,body.ascii #modelMenu,body.ascii .cmd code,body.ascii .chip .th,body.ascii #drop{border-radius:0}
+body.ascii .chip,body.ascii .mfile,body.ascii .mrow,body.ascii #modelBtn,body.ascii .sugg{font-family:var(--mono)}
+body.ascii #attach{border-radius:0}
 </style>
 </head>
 <body>
@@ -294,20 +373,30 @@ body.ascii #search,body.ascii .ci,body.ascii .ci>button.open,body.ascii .icon,bo
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="ttl"><h1 id="herName">Stella</h1><span id="chatTitle" hidden></span></div>
     <small id="conn">offline</small>
+    <button type="button" class="btn" id="modelBtn" aria-haspopup="dialog" aria-expanded="false" title="Her brain: pick a model">
+      <span class="mname" id="modelName">-</span><i class="fit" id="modelFit"></i>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button>
   </header>
   <div id="log" aria-live="polite">
     <div class="empty" id="empty"><h3>Nothing said yet.</h3>Talk to her out loud, or type below. Everything she hears and says shows up here.</div>
   </div>
+  <div id="chips" aria-label="Files to send" aria-live="polite"></div>
   <form id="compose" autocomplete="off">
     <button type="button" class="btn" id="mic" title="Talk (Ctrl+Space)" aria-label="Talk to Stella">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
+    <button type="button" class="btn" id="attach" title="Attach files or pictures (or drop them here, or paste a picture)" aria-label="Attach files">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg>
+    </button>
+    <input type="file" id="files" multiple hidden>
     <textarea id="msg" rows="1" placeholder="Type to Stella…" aria-label="Message"></textarea>
     <button class="btn" id="stop" type="button" title="Stop her (Esc)" aria-label="Stop">
       <svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Stop</button>
     <button class="btn hot" id="send" type="submit">Send</button>
   </form>
+  <div id="drop">Drop to attach<small>text, code, Word, PDF and pictures</small></div>
 </section>
+<div id="modelMenu" class="glass" role="dialog" aria-label="Her brain" hidden></div>
 
 <div id="hints" class="glass">
   <span><kbd>Enter</kbd>send</span>
@@ -328,7 +417,9 @@ const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // ------------------------------------------------------------------ state
 const S = {name: "Stella", user: "", mode: "", state: "offline", hint: "", vault: null, remote: false, muted: false,
            timers: [], current: null, pending: [], wakeThreshold: 0.5, level: 0,
-           chats: false, chatId: null, chatTitle: "", list: [], goto: null};
+           chats: false, chatId: null, chatTitle: "", list: [], goto: null,
+           model: "", warm: "ready", models: null, attach: null, files: [], batch: null, upChain: Promise.resolve(),
+           uploading: 0};
 
 const CAPTIONS = {
   offline:   ["Offline.", "Start her with  python main.py"],
@@ -362,6 +453,7 @@ function setState(s, extra) {
   $("mic").setAttribute("aria-label", on ? "Done talking" : "Talk to Stella");
   $("conn").textContent = s === "offline" ? "offline" : S.remote ? "online · phone" : "online · local";
   document.body.classList.toggle("busy", s === "thinking" || s === "speaking");
+  drawModelBtn();
   orb.target(s);
   markLast();
 }
@@ -390,6 +482,11 @@ const ICON = {
   again: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
+  think: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.3.3.5.7.5 1.1v1h6v-1c0-.4.2-.8.5-1.1A6 6 0 0 0 12 3z"/></svg>',
 };
 function actions(d) {
   // Copy on every message; Regenerate gets added to her last reply by markLast().
@@ -401,7 +498,7 @@ function actions(d) {
   d.appendChild(bar);
 }
 
-function addYou(text, via, pending, mid) {
+function addYou(text, via, pending, mid, files, batch) {
   clearEmpty();
   const d = document.createElement("div");
   d.className = "msg you" + (pending ? " pending" : "");
@@ -409,7 +506,8 @@ function addYou(text, via, pending, mid) {
   if (mid != null) d.dataset.mid = mid;
   const t = document.createElement("div");
   t.className = "txt"; t.textContent = text;              // his words are shown as plain text, never as HTML
-  d.appendChild(t);
+  if (text) d.appendChild(t);
+  if (files && files.length) d.appendChild(messageFiles(files, batch));
   const note = via === "voice" ? "said" : via === "phone" ? "from phone" : pending ? "sending…" : "";
   if (note) { const sm = document.createElement("small"); sm.textContent = note; d.appendChild(sm); }
   actions(d);
@@ -594,7 +692,10 @@ function onEvent(e) {
       if (!savedTheme() && e.theme) applyTheme(e.theme);
       $("sN").textContent = e.notes ? e.notes.notes : "0";
       $("sT").textContent = (e.tools || []).length;
-      $("kBrain").textContent = e.model || "-";
+      S.model = e.model || ""; S.warm = e.warm || "ready";
+      S.attach = e.attach || null;                     // null: attachments aren't wired up on this run
+      $("attach").style.display = S.attach ? "" : "none";
+      drawModelBtn(); loadModels(false);
       $("kVoice").textContent = e.voice || "-";
       $("kNotes").textContent = e.notes ? `${e.notes.sources.join(", ")} (${e.notes.access || "read-only"})` : "none";
       $("kMode").textContent = e.mode || "-";
@@ -609,7 +710,7 @@ function onEvent(e) {
       layoutSide();
       if (S.chats) {
         showChat(e.chat);                      // the open chat, from her chat file
-        if (e.turn && e.turn.text) addYou(e.turn.text, e.turn.via);   // what he said that she's still answering
+        if (e.turn && (e.turn.text || e.turn.files)) addYou(e.turn.text || "", e.turn.via, false, null, e.turn.files, e.turn.batch);
         refreshList();
       } else {                                 // chats are off (memory.chats): the old single running log
         log.innerHTML = ""; S.current = null;
@@ -634,7 +735,7 @@ function onEvent(e) {
     case "user": {
       const i = S.pending.findIndex(p => p.text === e.text);
       if (i >= 0) { const p = S.pending.splice(i, 1)[0]; p.el.classList.remove("pending"); p.el.querySelector("small")?.remove(); }
-      else addYou(e.text, e.via);
+      else addYou(e.text || "", e.via, false, null, e.files, e.batch);
       S.current = null;
       break;
     }
@@ -669,6 +770,7 @@ function onEvent(e) {
       break;
     }
     case "barge": orb.wake(); break;   // he talked over her: eyes on him
+    case "model": onModel(e); break;   // the model picker: switched, warming up, ready, or why not
     case "announce": {
       const b = addHer("say"); setHer(b, e.text); refreshTimers(); markLast();
       break;
@@ -706,7 +808,7 @@ function showChat(c) {
   const msgs = c.messages || [];
   if (!msgs.length) log.innerHTML = EMPTY;
   for (const m of msgs) {
-    if (m.role === "user") addYou(m.text || "", m.via, false, m.id);
+    if (m.role === "user") addYou(m.text || "", m.via, false, m.id, m.files, m.batch);
     else if (m.role === "assistant") { const b = addHer("", m.id); setHer(b, m.text || "", m.cut); renderTools(b, m.tools); }
     else if (m.role === "announce") setHer(addHer("say", m.id), m.text || "");
   }
@@ -921,14 +1023,23 @@ msg.addEventListener("keydown", e => {
 });
 $("compose").addEventListener("submit", async e => {
   e.preventDefault();
-  const text = msg.value.trim();
-  if (!text) return;
   if (S.state === "offline") return toast(`${S.name} is offline. Start her with python main.py`);
+  if (S.uploading) { toast("Sending once your files are in…"); await S.upChain; }
+  const text = msg.value.trim();
+  const files = S.files.filter(c => c.status === "ok"), batch = files.length ? S.batch : null;
+  if (!text && !batch) return;
   msg.value = ""; grow();
-  const el = addYou(text, "typed", true);
+  const sent = files.map(c => ({name: c.name, kind: c.kind, size: c.size}));
+  const kept = {files: S.files, batch: S.batch};
+  S.files = []; S.batch = null; drawChips();
+  const el = addYou(text, "typed", true, null, sent, batch);
   const p = {text, el}; S.pending.push(p);
-  try { await post("/api/send", {text}); }
-  catch (err) { el.querySelector("small").textContent = "didn't send"; S.pending = S.pending.filter(x => x !== p); }
+  try { await post("/api/send", batch ? {text, attachments: batch} : {text}); }
+  catch (err) {
+    el.querySelector("small").textContent = err.message === "409" ? "files expired: attach them again" : "didn't send";
+    S.pending = S.pending.filter(x => x !== p);
+    if (err.message !== "409" && !S.batch) { S.files = kept.files; S.batch = kept.batch; drawChips(); }
+  }
 });
 async function talk() {
   if (S.remote) return toast("The mic only works on her PC. Type to her here.");
@@ -958,6 +1069,302 @@ addEventListener("keydown", e => {
   else if ((e.key === "t" || e.key === "T") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)
     applyTheme(nextTheme(), true);
 });
+
+// ------------------------------------------------------------------ files on a message
+function fileUrl(batch, name) { return `/api/attachments/${encodeURIComponent(batch)}/${encodeURIComponent(name)}`; }
+function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
+function messageFiles(files, batch) {
+  // The files he sent with a message: pictures as thumbnails (open full size), the rest download.
+  // Names only ever go in through textContent and attributes, never innerHTML.
+  const box = el("div", "mfiles");
+  for (const f of files) {
+    const name = String(f.name || "file");
+    const link = document.createElement(batch ? "a" : "span");
+    link.title = name + (f.size ? ` (${kb(f.size)})` : "");
+    if (batch) { link.href = fileUrl(batch, name); if (f.kind === "image") { link.target = "_blank"; link.rel = "noopener"; } else link.download = name; }
+    if (f.kind === "image" && batch) {
+      link.className = "mfile pic";
+      const img = document.createElement("img");
+      img.src = fileUrl(batch, name); img.alt = name; img.loading = "lazy";
+      link.appendChild(img);
+    } else {
+      link.className = "mfile";
+      link.innerHTML = ICON.file;
+      link.appendChild(el("span", "", name));
+    }
+    box.appendChild(link);
+  }
+  return box;
+}
+
+// ------------------------------------------------------------------ the model picker
+const FIT = {fits: "fits", tight: "tight", too_big: "too big", unknown: ""};
+const FIT_TITLE = {fits: "Fits on the graphics card", tight: "Fits, but only just", too_big: "Too big: part of it would run on the CPU (slow)",
+                   unknown: "Can't tell if it fits"};
+function warming() { return S.warm === "warming"; }
+function drawModelBtn() {
+  const btn = $("modelBtn"), f = $("modelFit");
+  $("modelName").textContent = S.model || "-";
+  const m = ((S.models && S.models.models) || []).find(x => x.name === S.model);
+  if (warming()) { f.className = "fit warm"; f.textContent = "warming up"; f.title = "Loading into graphics memory"; }
+  else if (/^failed/.test(S.warm || "")) { f.className = "fit too_big"; f.textContent = "didn't load"; f.title = S.warm; }
+  else { f.className = "fit " + (m ? m.fit : ""); f.textContent = m ? FIT[m.fit] || "" : ""; f.title = m ? (m.fit_note || FIT_TITLE[m.fit] || "") : ""; }
+  const busy = document.body.classList.contains("busy");
+  btn.disabled = !S.model || S.state === "offline" || busy;
+  btn.title = busy ? "Pick a model once she's done replying" : `Her brain: ${S.model || "-"}. Click to pick another`;
+  $("kBrain").textContent = S.model ? S.model + (warming() ? " (warming up)" : "") : "-";
+  if (busy && !$("modelMenu").hidden) closeModels();
+}
+let modelsN = 0;
+async function loadModels(show) {
+  const n = ++modelsN;
+  let data;
+  try {
+    const r = await fetch("/api/models", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+  } catch (e) {
+    data = {ok: false, reason: e.message === "404" ? "the model picker isn't on in this run." : "couldn't reach her.", models: [], suggestions: []};
+  }
+  if (n !== modelsN) return;
+  S.models = data;
+  if (data.warm) S.warm = data.warm;
+  drawModelBtn();
+  if (show && !$("modelMenu").hidden) drawModels();
+}
+function placeMenu() {
+  const menu = $("modelMenu"), r = $("modelBtn").getBoundingClientRect();
+  const w = Math.min(380, innerWidth - 16);
+  const left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8));
+  const below = innerHeight - r.bottom - 12, above = r.top - 12;
+  menu.style.left = left + "px";
+  if (below >= 260 || below >= above) { menu.style.top = (r.bottom + 6) + "px"; menu.style.bottom = "auto"; menu.style.maxHeight = Math.max(160, below) + "px"; }
+  else { menu.style.top = "auto"; menu.style.bottom = (innerHeight - r.top + 6) + "px"; menu.style.maxHeight = Math.max(160, above) + "px"; }
+}
+function openModels() {
+  const menu = $("modelMenu");
+  if (!menu.hidden) return closeModels();
+  menu.hidden = false; $("modelBtn").setAttribute("aria-expanded", "true");
+  placeMenu();
+  menu.replaceChildren(el("div", "mstat", "Asking her LLM server what's installed…"));
+  if (S.models) drawModels();
+  loadModels(true);
+}
+function closeModels() {
+  $("modelMenu").hidden = true; $("modelBtn").setAttribute("aria-expanded", "false");
+}
+function capIcons(caps) {
+  const box = el("span", "caps");
+  const add = (on, icon, title) => { if (!on) return; const i = el("span"); i.innerHTML = icon; i.title = title; i.setAttribute("aria-label", title); box.appendChild(i); };
+  add(caps.vision, ICON.eye, "Sees pictures");
+  add(caps.tools, ICON.tool, "Uses her tools (timers, notes, apps)");
+  add(caps.thinking, ICON.think, "Can think before answering");
+  return box;
+}
+function drawModels() {
+  const menu = $("modelMenu"), data = S.models || {};
+  const busy = document.body.classList.contains("busy");
+  menu.replaceChildren();
+  if (warming()) menu.appendChild(el("div", "mstat", `Warming up ${S.model}… (loading it into graphics memory)`));
+  else if (/^failed/.test(S.warm || "")) menu.appendChild(el("div", "mstat bad", `${S.model} didn't load: ${S.warm.replace(/^failed:\s*/, "")}`));
+  if (busy) menu.appendChild(el("div", "mstat", "She's replying. Pick a model once she's done."));
+  if (!data.ok && data.reason) {
+    const lead = (data.models || []).length ? "" : data.provider === "openai" ? "Her LLM server isn't answering: " : "Ollama isn't answering: ";
+    menu.appendChild(el("div", "mstat bad", lead + data.reason));
+  }
+  if (data.vram && data.vram.total_mb)
+    menu.appendChild(el("div", "mstat", `Graphics card: ${(data.vram.total_mb / 1024).toFixed(0)} GB, about ${(data.vram.free_mb / 1024).toFixed(1)} GB free for her brain`));
+  const rows = data.models || [];
+  if (rows.length) {
+    menu.appendChild(el("h5", "", "Installed"));
+    const list = el("div"); list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Installed models");
+    for (const m of rows) {
+      const b = el("button", "mrow" + (m.name === S.model ? " on" : ""));
+      b.type = "button"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(m.name === S.model));
+      b.disabled = busy || warming();
+      const info = el("span", "mi");
+      info.appendChild(el("span", "mn", m.name));
+      const meta = [m.size_gb ? m.size_gb + " GB" : "", m.parameter_size, m.name === S.model ? "in use" : ""].filter(Boolean).join(" · ");
+      info.appendChild(el("span", "mm", meta || m.source));
+      b.appendChild(info);
+      b.appendChild(capIcons(m.capabilities || {}));
+      const badge = el("i", "fit " + m.fit, FIT[m.fit] || "?"); badge.title = m.fit_note || FIT_TITLE[m.fit] || "";
+      b.appendChild(badge);
+      b.title = m.fit_note || "";
+      b.addEventListener("click", () => pickModel(m.name));
+      list.appendChild(b);
+    }
+    menu.appendChild(list);
+  }
+  const sugg = (data.suggestions || []).filter(x => !x.installed);
+  if (sugg.length) {
+    menu.appendChild(el("h5", "", "Download new models"));
+    menu.appendChild(el("div", "mstat", "Run the command in a terminal on her PC (she never downloads models herself), then open this list again."));
+    for (const x of sugg) {
+      const row = el("div", "sugg");
+      const head = el("div", "sn");
+      head.appendChild(el("span", "", x.name));
+      head.appendChild(capIcons({vision: x.vision}));
+      const fit = x.fit_here && x.fit_here !== "unknown" ? x.fit_here : (x.fits_12gb ? "fits" : "too_big");
+      const badge = el("i", "fit " + fit, x.fit_here && x.fit_here !== "unknown" ? FIT[fit] : (x.fits_12gb ? "fits 12 GB" : "needs 16 GB"));
+      head.appendChild(badge);
+      row.appendChild(head);
+      row.appendChild(el("p", "", x.why || ""));
+      const cmd = el("div", "cmd");
+      cmd.appendChild(el("code", "", x.command));
+      const copy = el("button", "btn", "Copy"); copy.type = "button";
+      copy.addEventListener("click", async () => {
+        const ok = await copyText(x.command);
+        copy.textContent = ok ? "Copied" : "Select it"; setTimeout(() => { copy.textContent = "Copy"; }, 1400);
+      });
+      cmd.appendChild(copy);
+      row.appendChild(cmd);
+      menu.appendChild(row);
+    }
+  }
+  if (!rows.length && !sugg.length && data.ok !== false) menu.appendChild(el("div", "mstat", "No models to show."));
+  placeMenu();
+}
+async function pickModel(name) {
+  if (document.body.classList.contains("busy")) return toast("Pick a model once she's done replying.");
+  if (warming()) return toast(`Still warming up ${S.model}.`);
+  if (name === S.model) return closeModels();
+  closeModels();
+  try { await post("/api/model", {name}); toast(`Switching to ${name}…`); }
+  catch (e) { toast("Couldn't reach her."); }
+}
+function onModel(e) {
+  const was = S.warm;
+  if (e.model) S.model = e.model;
+  S.warm = e.warm || "ready";
+  if (!e.ok) toast(`Didn't switch: ${e.reason || "unknown reason"}`, 5000);
+  else if (S.warm === "warming") toast(`Warming up ${S.model}…`);
+  else if (/^failed/.test(S.warm)) toast(`${S.model} didn't load: ${S.warm.replace(/^failed:\s*/, "")}`, 6000);
+  else if (was === "warming" || e.previous) toast(`${S.model} is ready.`);
+  drawModelBtn();
+  if (!$("modelMenu").hidden) drawModels();
+}
+$("modelBtn").addEventListener("click", openModels);
+document.addEventListener("pointerdown", e => {
+  if (!$("modelMenu").hidden && !$("modelMenu").contains(e.target) && !$("modelBtn").contains(e.target)) closeModels();
+});
+$("modelMenu").addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closeModels(); $("modelBtn").focus(); } });
+addEventListener("resize", () => { if (!$("modelMenu").hidden) placeMenu(); });
+
+// ------------------------------------------------------------------ attaching files
+// Files upload as soon as he picks them (so a refusal shows right away), into one batch per message that
+// waits on her PC until Send. Adding more joins the same batch; the x takes one off (and deletes its copy).
+function limits() { return S.attach || {max_file_mb: 20, max_files: 5}; }
+function isPic(f) { return /^image\/(png|jpe?g|gif|webp)$/.test(f.type || ""); }
+function drawChips() {
+  const box = $("chips");
+  for (const c of S.files) if (c.blob && c.status !== "up") { URL.revokeObjectURL(c.blob); c.blob = null; }
+  box.replaceChildren();
+  for (const c of S.files) {
+    const chip = el("div", "chip" + (c.status === "bad" ? " bad" : c.status === "up" ? " up" : c.note ? " note" : ""));
+    let th;
+    const src = c.status === "ok" && c.kind === "image" && S.batch ? fileUrl(S.batch, c.name) : c.blob;
+    if (src) { th = document.createElement("img"); th.className = "th"; th.src = src; th.alt = ""; }
+    else { th = el("span", "th"); if (c.status !== "up") th.innerHTML = ICON.file; }
+    chip.appendChild(th);
+    const name = el("span", "cn");
+    name.appendChild(el("b", "", c.name));
+    name.appendChild(el("small", "", c.status === "bad" ? c.reason : c.status === "up" ? `${kb(c.size)} · uploading…` : c.note || kb(c.size)));
+    chip.title = c.name + (c.reason ? ": " + c.reason : c.note ? ": " + c.note : "");
+    chip.appendChild(name);
+    const x = el("button", "x"); x.type = "button"; x.innerHTML = ICON.x;
+    x.setAttribute("aria-label", (c.status === "bad" ? "Dismiss " : "Remove ") + c.name);
+    x.disabled = c.status === "up";
+    x.addEventListener("click", () => removeChip(c));
+    chip.appendChild(x);
+    box.appendChild(chip);
+  }
+}
+function fromBatch(data, keepBad) {
+  // What the page shows after the server answered: the whole waiting batch, plus this upload's refusals.
+  S.batch = data.id || null;
+  const ok = (data.accepted || []).map(a => ({name: a.name, size: a.size, kind: a.kind, note: a.note || "", status: "ok"}));
+  const bad = (data.rejected || []).map(r => ({name: r.name, reason: r.reason, status: "bad", size: 0}));
+  S.files = ok.concat(keepBad || [], bad, S.files.filter(c => c.status === "up"));
+}
+function addFiles(list) {
+  list = [...(list || [])];
+  if (!list.length) return;
+  if (!S.attach) return toast("Attachments aren't on in this run.");
+  if (S.state === "offline") return toast(`${S.name} is offline.`);
+  const lim = limits(), max = lim.max_file_mb * 1048576;
+  S.files = S.files.filter(c => c.status !== "bad");              // last try's refusals make way
+  const waiting = S.files.length;
+  const bad = [], ok = [];
+  for (const f of list) {
+    const name = f.name || "pasted picture.png";
+    if (f.size > max) bad.push({name, status: "bad", size: f.size, reason: `it's ${kb(f.size)}, over the ${lim.max_file_mb} MB limit`});
+    else if (waiting + ok.length >= lim.max_files) bad.push({name, status: "bad", size: f.size, reason: `only ${lim.max_files} files a message`});
+    else ok.push(f);
+  }
+  const token = {};
+  const ups = ok.map(f => ({name: f.name || "pasted picture.png", size: f.size, status: "up", token, blob: isPic(f) ? URL.createObjectURL(f) : null}));
+  S.files = S.files.concat(bad, ups);
+  drawChips();
+  if (!ok.length) return;
+  S.uploading++;
+  S.upChain = S.upChain.then(async () => {
+    const fd = new FormData();
+    ok.forEach((f, i) => fd.append("files", f, ups[i].name));
+    if (S.batch) fd.append("to", S.batch);
+    let data, status = 0;
+    try {
+      const r = await fetch("/api/attach", {method: "POST", headers: {"X-Stella": "1"}, body: fd});
+      status = r.status;
+      data = await r.json();
+    } catch (e) { data = {error: "couldn't reach her"}; }
+    ups.forEach(u => { if (u.blob) URL.revokeObjectURL(u.blob); });
+    S.files = S.files.filter(c => c.token !== token);
+    if (status === 200) fromBatch(data, S.files.filter(c => c.status === "bad"));
+    else S.files = S.files.concat(ups.map(u => ({name: u.name, size: u.size, status: "bad", reason: data.error || "couldn't upload it"})));
+  }).finally(() => { S.uploading--; drawChips(); });
+}
+async function removeChip(c) {
+  if (c.status !== "ok" || !S.batch) { S.files = S.files.filter(x => x !== c); return drawChips(); }
+  try {
+    const r = await fetch("/api/attach/remove", {method: "POST", headers: {"Content-Type": "application/json", "X-Stella": "1"},
+                                                 body: JSON.stringify({id: S.batch, name: c.name})});
+    if (r.status === 404) { S.files = S.files.filter(x => x.status !== "ok"); S.batch = null; toast("Those files had expired. Attach them again."); }
+    else if (r.ok) fromBatch(await r.json(), S.files.filter(x => x.status === "bad"));
+  } catch (e) { toast("Couldn't reach her."); }
+  drawChips();
+}
+$("attach").addEventListener("click", () => $("files").click());
+$("files").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+$("msg").addEventListener("paste", e => {
+  const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+  if (!files.length || !S.attach) return;
+  if (![...e.clipboardData.types].includes("text/plain")) e.preventDefault();   // a picture alone: don't paste its name
+  addFiles(files);
+});
+(() => {
+  // Drag and drop onto the chat. Anywhere else on the page, a dropped file is ignored (the browser would
+  // otherwise leave her page to open it).
+  const chat = $("chat");
+  const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+  let depth = 0;
+  chat.addEventListener("dragenter", e => { if (!hasFiles(e) || !S.attach) return; e.preventDefault(); depth++; chat.classList.add("dragging"); });
+  chat.addEventListener("dragover", e => { if (!hasFiles(e) || !S.attach) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  chat.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) chat.classList.remove("dragging"); });
+  chat.addEventListener("drop", e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; chat.classList.remove("dragging");
+    addFiles(e.dataTransfer.files);
+  });
+  addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("drop", e => { if (hasFiles(e)) e.preventDefault(); });
+})();
+
+// ------------------------------------------------------------------ installable app
+// The service worker keeps the page shell for a quick start. Browsers only allow it on https or on this
+// PC (127.0.0.1); over plain http on Tailscale, Add to Home Screen still works, just without it.
+if ("serviceWorker" in navigator && window.isSecureContext)
+  addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
 
 // ------------------------------------------------------------------ the black hole
 const orb = window.orb = (() => {

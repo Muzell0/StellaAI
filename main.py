@@ -239,10 +239,14 @@ def main() -> int:
                     "vault": os.path.basename(str(knowledge.sources[0][1]).rstrip("/\\"))
                              if knowledge and len(knowledge.sources) == 1 else None,
                     "tools": list(toolbox.tools), "timers": countdowns(),
-                    "model": cfg["llm"].get("model"), "theme": webcfg.get("theme", "eye"),
+                    "model": brain.model, "warm": brain.warm_state or "ready",
+                    "theme": webcfg.get("theme", "eye"),
                     "voice": speaker.engine_name}
 
         web = WebServer(webcfg, bus, inbox, hello=hello, timers=countdowns, log=print, chats=chats)
+        from stella.attachments import Limits
+        web.brain, web.data_dir, web.llm_cfg = brain, DATA, cfg["llm"]     # her page's model picker
+        web.limits = Limits.from_config(cfg)                                # and attachments (hard limits)
         try:
             web.start()
             print(f"[boot] web page: {web.url}")
@@ -278,6 +282,7 @@ def main() -> int:
         watcher.start()
 
     st = Stella(cfg, brain, speaker, bus=bus, log=log)
+    st.data_dir = DATA            # where a model picked on her page is remembered, and attached files live
     if chats is not None:
         chats.bus = bus
         st.chats = chats

@@ -24,6 +24,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import re
 import secrets
 import time
@@ -423,13 +424,73 @@ def _save(batch: Batch, data_dir: Path) -> None:
             target = folder / a.name
             target.write_bytes(a.__dict__.get("_data", b""))
             a.path = str(target)
-        manifest = {"id": batch.id, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                    "files": [a.to_dict() for a in batch.accepted], "rejected": batch.rejected}
-        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
         batch.folder = str(folder)
+        _write_manifest(batch)
     except OSError as e:
         for a in batch.accepted:
             a.note = (a.note + " " if a.note else "") + f"(couldn't save a copy: {e})"
+
+
+def _write_manifest(batch: Batch) -> None:
+    folder = Path(batch.folder)
+    manifest = {"id": batch.id, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "files": [a.to_dict() for a in batch.accepted], "rejected": batch.rejected}
+    tmp = folder / ".manifest.tmp"
+    tmp.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, folder / "manifest.json")
+
+
+def merge(batch: Batch, more: Batch, data_dir, limits: Limits | None = None) -> list[dict]:
+    """He attached more files before sending: move `more`'s accepted files into `batch` (same message),
+    renamed if a name is taken, up to limits.max_files in all. Returns the ones that didn't fit, as
+    rejected entries. `more`'s own folder is removed afterwards."""
+    limits = limits or Limits()
+    taken = {a.name.lower() for a in batch.accepted}
+    extra = []
+    for a in more.accepted:
+        if len(batch.accepted) >= limits.max_files:
+            extra.append({"name": a.name, "reason": f"only {limits.max_files} files a message"})
+            continue
+        name = _unique(a.name, taken)
+        if batch.folder and a.path:
+            target = Path(batch.folder) / name
+            try:
+                os.replace(a.path, target)
+                a.path = str(target)
+            except OSError as e:
+                extra.append({"name": a.name, "reason": f"couldn't keep it ({e.strerror or e})"})
+                continue
+        a.name = name
+        taken.add(name.lower())
+        batch.accepted.append(a)
+    if data_dir is not None:
+        discard_batch(data_dir, more.id)
+    if batch.folder:
+        try:
+            _write_manifest(batch)
+        except OSError:
+            pass
+    return extra
+
+
+def drop(batch: Batch, name: str) -> bool:
+    """He took one file off before sending: forget it and delete its saved copy. True if it was there."""
+    keep = [a for a in batch.accepted if a.name != name]
+    if len(keep) == len(batch.accepted):
+        return False
+    for a in batch.accepted:
+        if a.name == name and a.path and batch.folder and Path(a.path).parent == Path(batch.folder):
+            try:
+                Path(a.path).unlink()
+            except OSError:
+                pass
+    batch.accepted = keep
+    if batch.folder:
+        try:
+            _write_manifest(batch)
+        except OSError:
+            pass
+    return True
 
 
 def saved_file(data_dir, batch_id: str, name: str) -> Path | None:
@@ -457,6 +518,51 @@ def serving_headers(name: str) -> dict:
     return {"Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff",
             "Content-Disposition": f'attachment; filename="{quoted}"',
             "Content-Security-Policy": "default-src 'none'; sandbox"}
+
+
+def discard_batch(data_dir, batch_id: str) -> bool:
+    """Delete one message's saved files (a batch he attached on the page but never sent). Only the files
+    directly inside <data folder>/attachments/<id>/ are touched, and only for a real batch id."""
+    if not isinstance(batch_id, str) or not ID_PATTERN.match(batch_id):
+        return False
+    root = (Path(data_dir) / "attachments").resolve()
+    folder = (root / batch_id).resolve()
+    if folder.parent != root or not folder.is_dir() or folder.is_symlink():
+        return False
+    try:
+        for f in folder.iterdir():
+            if f.is_file() and not f.is_symlink() and f.resolve().parent == folder:
+                f.unlink()
+        folder.rmdir()
+        return True
+    except OSError:
+        return False
+
+
+def reload(brain, data_dir, batch_id: str, limits: Limits | None = None, llm_cfg: dict | None = None) -> list:
+    """A sent message's files again, read back from their saved copies (for Regenerate), ready for
+    brain.stream_reply(attachments=...). Nothing is saved again. Files that went missing are skipped."""
+    manifest = load_batch(data_dir, batch_id)
+    if not manifest:
+        return []
+    files = []
+    for f in manifest.get("files") or []:
+        name = f.get("name") if isinstance(f, dict) else None
+        path = saved_file(data_dir, batch_id, name) if name else None
+        if path is None:
+            continue
+        try:
+            files.append((name, path.read_bytes()))
+        except OSError:
+            continue
+    if not files:
+        return []
+    return prepare_for(brain, files, None, limits, llm_cfg).accepted
+
+
+def summary(attachments) -> list[dict]:
+    """What a chat message keeps about its files, for showing them again: name, kind, size, mime."""
+    return [{"name": a.name, "kind": a.kind, "size": a.size, "mime": a.mime} for a in attachments or []]
 
 
 def load_batch(data_dir, batch_id: str) -> dict | None:

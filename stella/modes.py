@@ -14,6 +14,17 @@ from stella.core import RESTART_LINE, Stella, is_exit, is_own_echo, is_stop, sta
 REMOTE_LISTEN_SECONDS = 10.0   # after a remote press: how long she waits for you to start talking
 
 
+def files_of(payload) -> dict:
+    """The files he attached to a message on her page (stella.web.WebText), as respond()'s keywords."""
+    files = getattr(payload, "attachments", None)
+    return {"attachments": files, "batch": getattr(payload, "batch", "")} if files else {}
+
+
+def regen_files(again) -> dict:
+    """respond()'s keywords for a Regenerate: the files on the message it's asking again, if any."""
+    return {"attachments": again[2], "batch": again[3]} if len(again) > 3 and again[2] else {}
+
+
 def read_stdin(events: queue.Queue) -> None:
     """Lines typed in the terminal go into the event queue (in the background); ("eof", None) at the end."""
     def pump():
@@ -90,18 +101,20 @@ def run_text(st: Stella, events: queue.Queue | None = None) -> None:
                 st.chat_command(payload)
             elif kind == "stop":          # her page's Stop button (the reply already stopped; nothing else to do)
                 pass
+            elif kind == "model":         # her page's model picker: switch brains between replies
+                st.switch_model(payload)
             elif kind == "regen":         # her page's Regenerate: ask his last message again
                 again = st.take_regenerate()
                 if again:
                     print(again[0])
-                    st.respond(again[0], time.perf_counter(), via=again[1])
+                    st.respond(again[0], time.perf_counter(), via=again[1], **regen_files(again))
             elif kind in ("typed", "web") and payload:
                 if kind == "web":
                     print(payload)
-                if is_exit(payload, st.name):
+                if is_exit(payload, st.name) and not files_of(payload):
                     st.sign_off(typed_answer(st, events))
                     return
-                st.respond(payload, time.perf_counter(), via=getattr(payload, "via", "typed"))
+                st.respond(payload, time.perf_counter(), via=getattr(payload, "via", "typed"), **files_of(payload))
             else:
                 continue     # includes "mute" from the tray icon: no mic in --text mode
             st.state("ready")
@@ -392,16 +405,16 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
         listen(follow_up)
         status(f"(listening for a follow-up for {follow_up:g}s...)")
 
-    def handle(text: str, t_heard: float, via: str = "voice") -> bool:
-        """Returns False when it's time to shut down."""
+    def handle(text: str, t_heard: float, via: str = "voice", files: dict | None = None) -> bool:
+        """Returns False when it's time to shut down. files: what he attached on her page (files_of)."""
         listener.pause()
         unhold()
-        if is_exit(text, st.name):
+        if is_exit(text, st.name) and not files:
             st.sign_off(answer)
             return False
         if barge:
             listener.speaking()      # he can cut in from here on
-        st.respond(text, t_heard, via=via)
+        st.respond(text, t_heard, via=via, **(files or {}))
         if st.cut_info is not None:  # he cut her off: the mic is already recording him
             return True
         follow_up_window()  # conversation mode: keep listening for a follow-up
@@ -429,8 +442,13 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
             if kind in ("typed", "web"):
                 if payload and kind == "web":
                     print(f"You (web): {payload}")
-                if payload and not handle(payload, time.perf_counter(), via=getattr(payload, "via", "typed")):
+                if payload and not handle(payload, time.perf_counter(), via=getattr(payload, "via", "typed"),
+                                          files=files_of(payload)):
                     return
+                continue
+
+            if kind == "model":           # her page's model picker: switch brains between replies
+                st.switch_model(payload)
                 continue
 
             if kind == "chat":            # her page: open, start or delete a chat (between turns, never mid-reply)
@@ -448,7 +466,7 @@ def run_hands_free(st: Stella, stt, forced_wake: str | None, events: queue.Queue
                 again = st.take_regenerate()
                 if again:
                     print(f"You (again): {again[0]}")
-                    if not handle(again[0], time.perf_counter(), via=again[1]):
+                    if not handle(again[0], time.perf_counter(), via=again[1], files=regen_files(again)):
                         return
                 continue
 

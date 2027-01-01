@@ -18,6 +18,17 @@ Her chats (stella/chats.py), when memory.chats is on:
 - POST /api/chats/new | open | delete   {id}: queued for the main loop, so never mid-reply
 - POST /api/chats/rename       {id, title}
 - GET  /markdown.js            the page's safe markdown renderer (a static file)
+
+Her brain and files (stella/models.py, stella/attachments.py; docs/MODELS_AND_FILES.md):
+- GET  /api/models             installed chat models with fit badges, suggestions to pull yourself, warm-up
+- POST /api/model              {name}: queued for the main loop, so a switch never lands mid-reply
+- POST /api/attach             multipart files (field "files", optional "to": a batch still waiting, to add
+                               to it): read and saved now, returned as the batch (accepted, with notes) plus
+                               what was refused (with reasons). Its id goes with /api/send as "attachments"
+- POST /api/attach/remove      {id, name}: take one file off a batch that's still waiting
+- POST /api/attach/discard     {id}: drop a whole batch he attached but didn't send
+- GET  /api/attachments/<id>/<name>   a saved file: pictures inline, everything else a download
+- GET  /manifest.webmanifest, /sw.js, /icons/*.png   the installable phone app (home screen icon)
 Every route, old and new, goes through the same access check (_gate) and POSTs through the same
 X-Stella header and Origin check.
 
@@ -52,16 +63,27 @@ import socket
 import subprocess
 import threading
 import time
+from email import policy as email_policy
+from email.parser import BytesHeaderParser
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from stella.remote import MIN_TOKEN
 
 PAGE = Path(__file__).parent / "web" / "index.html"
-STATIC = {"/markdown.js": (Path(__file__).parent / "web" / "markdown.js", "text/javascript; charset=utf-8")}
+_WEB = Path(__file__).parent / "web"
+STATIC = {"/markdown.js": (_WEB / "markdown.js", "text/javascript; charset=utf-8"),
+          # the installable phone app: manifest, service worker (page shell only) and home screen icons
+          "/manifest.webmanifest": (_WEB / "manifest.webmanifest", "application/manifest+json"),
+          "/sw.js": (_WEB / "sw.js", "text/javascript; charset=utf-8"),
+          "/icons/stella-192.png": (_WEB / "icons" / "stella-192.png", "image/png"),
+          "/icons/stella-512.png": (_WEB / "icons" / "stella-512.png", "image/png"),
+          "/icons/stella-maskable-512.png": (_WEB / "icons" / "stella-maskable-512.png", "image/png"),
+          "/icons/apple-touch-icon.png": (_WEB / "icons" / "apple-touch-icon.png", "image/png")}
+STAGED_MAX, STAGED_SECONDS = 30, 2 * 3600    # files attached but not sent yet: how many, and for how long
 KEEP_EVENTS = {"user", "reply", "announce", "error"}  # replayed to a freshly opened page
 
 # ---- phone access over Tailscale
@@ -70,19 +92,32 @@ LOCAL_NAMES = {"127.0.0.1", "localhost", "::1"}
 PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP",
                  "Tailscale-User-Login", "Tailscale-Funnel-Request")
 COOKIE = "stella_phone"
+# On an iPhone, her home screen app keeps its own cookies (not Safari's), so it can pair right on that page.
+PAIR_FORM = ("<form method=get action=/ style='display:flex;gap:8px;margin-top:12px'>"
+             "<input name=key type=password autocomplete=off aria-label='Phone key' "
+             "style='flex:1;font:16px system-ui;padding:8px'><button style='font:16px system-ui'>Pair</button></form>")
 COOKIE_DAYS = 365                      # make a new key to sign every phone out
 MAX_FAILS, LOCKOUT_SECONDS = 5, 60.0   # wrong keys from one address, then a minute's wait
 
 
 class WebText(str):
     """A message typed on her page. It's a plain string (so everything that reads the queue still works),
-    plus how it was sent: "typed" on this PC, "phone" over Tailscale."""
+    plus how it was sent: "typed" on this PC, "phone" over Tailscale, and any files he attached
+    (stella.attachments.Attachment, with the id of their saved folder). A message that's only files counts
+    as something to answer even though its text is empty."""
     via = "typed"
+    attachments: list = []
+    batch = ""
 
-    def __new__(cls, text: str, via: str = "typed"):
+    def __new__(cls, text: str, via: str = "typed", attachments=None, batch: str = ""):
         obj = super().__new__(cls, text)
         obj.via = via
+        obj.attachments = list(attachments or [])
+        obj.batch = batch if obj.attachments else ""
         return obj
+
+    def __bool__(self) -> bool:
+        return bool(str(self)) or bool(self.attachments)
 
 
 class PhoneError(Exception):
@@ -126,6 +161,42 @@ def phone_settings(cfg: dict) -> dict | None:
 def cookie_value(token: str) -> str:
     """What the phone's cookie holds: derived from the key, so the key itself never sits in a cookie."""
     return hmac.new(token.encode(), b"stella-phone-cookie-v1", hashlib.sha256).hexdigest()
+
+
+def parse_multipart(content_type: str, body: bytes) -> tuple[list[tuple[str, bytes]], dict]:
+    """A multipart/form-data upload split into its files [(file name, bytes)] and its other fields
+    {name: text}. Stdlib only (the cgi module is gone in new Pythons). A malformed body gives what it could
+    read, never an exception."""
+    head = BytesHeaderParser(policy=email_policy.HTTP).parsebytes(
+        b"Content-Type: " + content_type.encode("latin-1", "replace") + b"\r\n\r\n")
+    boundary = head.get_param("boundary")
+    if not boundary or not isinstance(boundary, str) or len(boundary) > 200:
+        return [], {}
+    files, fields = [], {}
+    for part in body.split(b"--" + boundary.encode("latin-1", "replace"))[1:]:
+        if part.startswith(b"--"):
+            break
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        raw_head, sep, data = part.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        if data.endswith(b"\r\n"):
+            data = data[:-2]
+        try:
+            h = BytesHeaderParser(policy=email_policy.HTTP).parsebytes(raw_head + b"\r\n\r\n")
+            name = h.get_param("name", header="content-disposition")
+            filename = h.get_filename()
+        except Exception:  # noqa: BLE001  a broken part is skipped
+            continue
+        fix = (lambda v: v.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+               if isinstance(v, str) else v)       # browsers send UTF-8 names as raw bytes
+        name, filename = fix(name), fix(filename)
+        if filename is not None:
+            files.append((filename, data))
+        elif isinstance(name, str) and len(fields) < 20:
+            fields[name] = data[:2000].decode("utf-8", "replace")
+    return files, fields
 
 
 def tailscale_names(timeout: float = 3.0) -> dict:
@@ -264,6 +335,13 @@ class WebServer:
         self.bus, self.inbox, self.hello, self.timers, self.log = bus, inbox, hello, timers, log
         self.chats = chats          # stella.chats.ChatSession (None: chats are off)
         self.on_stop = on_stop      # the Stop button: stops her mid-reply right away (from this thread)
+        # The model picker and attachments (set by main; None keeps those routes off with a plain answer)
+        self.brain = None           # stella.brain.Brain: read only here (switching goes through the queue)
+        self.data_dir = None        # her data folder: <data>/attachments, settings.json
+        self.llm_cfg: dict = {}     # the llm: section (vram_reserve_mb)
+        self.limits = None          # stella.attachments.Limits (attachments: in config.yaml)
+        self._staged: collections.OrderedDict = collections.OrderedDict()   # id -> (time, Batch), not sent yet
+        self._files_lock = threading.RLock()                                 # one change to a waiting batch at a time
         self.phone_error = ""
         try:
             self._phone = phone_settings(cfg)
@@ -324,6 +402,93 @@ class WebServer:
             return False
         morsel = jar.get(COOKIE)
         return morsel is not None and hmac.compare_digest(morsel.value.encode(), self._cookie.encode())
+
+    # ------------------------------------------------------------------ files attached, not sent yet
+
+    def add_staged(self, batch, to=None, limits=None) -> dict:
+        """A fresh upload: added to the batch still waiting with id `to` (the same message), or kept as a
+        new one. Returns what the page shows: the whole waiting batch, plus what this upload refused."""
+        from stella.attachments import merge
+        refused = list(batch.rejected)
+        with self._files_lock:
+            with self._lock:
+                waiting = self._staged.get(to) if isinstance(to, str) else None
+            if waiting is not None and batch.accepted:
+                refused += merge(waiting[1], batch, self.data_dir, limits)
+                with self._lock:
+                    self._staged[to] = (time.monotonic(), waiting[1])
+                batch = waiting[1]
+            elif waiting is not None:
+                batch = waiting[1]
+            elif batch.accepted:
+                self.stage(batch)
+        return self.batch_view(batch, refused)
+
+    def remove_staged(self, batch_id, name):
+        """Take one file off a batch that's still waiting. Returns the batch (maybe now empty, and then
+        gone), or None when there's no such batch waiting."""
+        from stella.attachments import drop
+        if not isinstance(batch_id, str) or not isinstance(name, str):
+            return None
+        with self._files_lock:
+            with self._lock:
+                got = self._staged.get(batch_id)
+            if got is None:
+                return None
+            drop(got[1], name)
+            if not got[1].accepted:
+                self.discard_staged(batch_id)
+        return got[1]
+
+    @staticmethod
+    def batch_view(batch, refused=None) -> dict:
+        """A batch for the page: no paths on this PC, and the refusals from the latest upload only."""
+        out = batch.to_dict()
+        out.pop("folder", None)
+        for a in out["accepted"]:
+            a.pop("path", None)
+        out["rejected"] = list(refused or [])
+        if not batch.accepted:
+            out["id"] = None
+        return out
+
+    def stage(self, batch) -> None:
+        """Keep a batch he attached until he sends it (or takes it off, or it's left for hours)."""
+        now = time.monotonic()
+        with self._lock:
+            old = [k for k, (t, _) in self._staged.items() if now - t > STAGED_SECONDS]
+            while len(self._staged) - len(old) >= STAGED_MAX:
+                first = next(k for k in self._staged if k not in old)
+                old.append(first)
+            gone = [k for k in old if self._staged.pop(k, None) is not None]
+            self._staged[batch.id] = (now, batch)
+        self._discard_files(gone)
+
+    def take_staged(self, batch_id):
+        """The batch to send with a message, taken out of the waiting list (so it's sent once), or None."""
+        if not isinstance(batch_id, str):
+            return None
+        with self._files_lock, self._lock:
+            got = self._staged.pop(batch_id, None)
+        return got[1] if got else None
+
+    def discard_staged(self, batch_id) -> bool:
+        """He removed the files before sending: forget them and delete their saved copies. Only a batch
+        that's still waiting can be discarded; one that was sent belongs to its chat."""
+        if not isinstance(batch_id, str):
+            return False
+        with self._lock:
+            got = self._staged.pop(batch_id, None)
+        if got:
+            self._discard_files([batch_id])
+        return bool(got)
+
+    def _discard_files(self, ids) -> None:
+        if not ids or self.data_dir is None:
+            return
+        from stella.attachments import discard_batch
+        for batch_id in ids:
+            discard_batch(self.data_dir, batch_id)
 
     # ------------------------------------------------------------------ server
 
@@ -406,7 +571,9 @@ class WebServer:
                 server.note(ip, "unpaired", f"[web] a Tailscale device that isn't paired yet tried to open her "
                             f"page ({ip}). Pair it with the link from python scripts/phone_token.py --link")
                 self._refuse(401, "This phone isn't paired with Stella yet. On your PC run "
-                             "<b>python scripts/phone_token.py --link</b> and open that link here once.")
+                             "<b>python scripts/phone_token.py --link</b> and open that link here once. "
+                             "Opened from your home screen? Paste the key (the part after key=) here:"
+                             + PAIR_FORM)
                 return False
 
             def _pair(self, ip: str, key: str) -> bool:
@@ -461,7 +628,45 @@ class WebServer:
                         return self._send(404, b"not found", "text/plain")
                 if path.startswith("/api/chats"):
                     return self._chats_get(path)
+                if path == "/api/models":
+                    return self._models_get()
+                if path.startswith("/api/attachments/"):
+                    return self._attachment_get(path)
                 return self._send(404, b"not found", "text/plain")
+
+            def _models_get(self):
+                from stella import models
+                brain = server.brain
+                if brain is None:
+                    return self._json(404, {"error": "the model picker isn't available"})
+                cfg = {**server.llm_cfg, **brain.llm_settings()}
+                listed = models.list_models(cfg, str(getattr(brain, "model", "") or ""))
+                names = [m["name"] for m in listed.get("models", []) + listed.get("other", [])]
+                reserve = int(server.llm_cfg.get("vram_reserve_mb", models.DEFAULT_RESERVE_MB) or
+                              models.DEFAULT_RESERVE_MB)
+                listed["suggestions"] = [s for s in models.suggestions(names, listed.get("vram"), reserve)
+                                         if listed.get("provider") == "ollama"]
+                listed["warm"] = str(getattr(brain, "warm_state", "") or "ready")
+                listed["busy"] = server.bus.state in ("thinking", "speaking")
+                return self._json(200, listed)
+
+            def _attachment_get(self, path: str):
+                from stella import attachments
+                parts = path.split("/")          # ["", "api", "attachments", id, name]
+                if server.data_dir is None or len(parts) != 5:
+                    return self._send(404, b"not found", "text/plain")
+                file = attachments.saved_file(server.data_dir, parts[3], unquote(parts[4]))
+                if file is None:
+                    return self._send(404, b"not found", "text/plain")
+                try:
+                    body = file.read_bytes()
+                except OSError:
+                    return self._send(404, b"not found", "text/plain")
+                headers = attachments.serving_headers(file.name)
+                ctype = headers.pop("Content-Type")
+                headers.pop("X-Content-Type-Options", None)          # _send always adds nosniff
+                headers.setdefault("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox")
+                return self._send(200, body, ctype, headers)
 
             def _chats_get(self, path: str):
                 chats = server.chats
@@ -480,6 +685,8 @@ class WebServer:
                     return
                 if not self._same_origin():
                     return self._json(403, {"error": "forbidden"})
+                if self.path.split("?", 1)[0] == "/api/attach":
+                    return self._attach()
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 20000))
                 except ValueError:
@@ -493,9 +700,18 @@ class WebServer:
                 path = self.path.split("?", 1)[0]
                 if path == "/api/send":
                     text = str(data.get("text", "")).strip()[:2000]
-                    if text:
-                        server.inbox.put(("web", WebText(text, "phone" if self.who == "phone" else "typed")))
-                    return self._json(200, {"ok": bool(text)})
+                    files, batch_id = [], data.get("attachments")
+                    if batch_id:
+                        batch = server.take_staged(batch_id)
+                        if batch is None:
+                            return self._json(409, {"ok": False, "error": "those files aren't here any more. "
+                                                    "Attach them again."})
+                        files = batch.accepted
+                    message = WebText(text, "phone" if self.who == "phone" else "typed", files,
+                                      batch_id if files else "")
+                    if message:
+                        server.inbox.put(("web", message))
+                    return self._json(200, {"ok": bool(message)})
                 if path == "/api/stop":
                     if server.on_stop is not None:
                         try:
@@ -511,12 +727,65 @@ class WebServer:
                     return self._json(200, {"ok": True})
                 if path.startswith("/api/chats/"):
                     return self._chats_post(path, data)
+                if path == "/api/model":
+                    from stella.models import valid_name
+                    if server.brain is None:
+                        return self._json(404, {"error": "the model picker isn't available"})
+                    name = data.get("name")
+                    if not isinstance(name, str) or not valid_name(name):
+                        return self._json(400, {"error": "that doesn't look like a model name"})
+                    server.inbox.put(("model", name.strip()))     # the main loop switches, between replies
+                    return self._json(200, {"ok": True, "queued": True})
+                if path == "/api/attach/discard":
+                    server.discard_staged(data.get("id"))
+                    return self._json(200, {"ok": True})
+                if path == "/api/attach/remove":
+                    batch = server.remove_staged(data.get("id"), data.get("name"))
+                    if batch is None:
+                        return self._json(404, {"error": "those files aren't waiting any more"})
+                    return self._json(200, server.batch_view(batch))
                 if path == "/api/listen":
                     if self.who != "local":     # her mic is on the PC; the phone types instead
                         return self._json(403, {"error": "the mic button only works on her PC"})
                     server.inbox.put(("listen", None))
                     return self._json(200, {"ok": True})
                 return self._json(404, {"error": "not found"})
+
+            def _attach(self):
+                from stella import attachments
+                if server.brain is None or server.data_dir is None:
+                    return self._json(404, {"error": "attachments aren't available"})
+                limits = server.limits or attachments.Limits()
+                ctype = self.headers.get("Content-Type") or ""
+                if not ctype.lower().startswith("multipart/form-data"):
+                    return self._json(415, {"error": "send the files as multipart/form-data"})
+                try:
+                    length = int(self.headers.get("Content-Length") or "")
+                except ValueError:
+                    return self._json(411, {"error": "the upload needs a Content-Length"})
+                # The hard cap, checked before reading a byte: every file at the limit, plus room for the
+                # form's own headers. One file over the limit still gets a plain reason from prepare().
+                cap = int(limits.max_files * limits.max_file_mb * 1024 * 1024) + 1024 * 1024
+                if length < 0 or length > cap:
+                    return self._json(413, {"error": f"too big: at most {limits.max_files} files of "
+                                                     f"{limits.max_file_mb:g} MB each"})
+                body, left = bytearray(), length
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    body += chunk
+                    left -= len(chunk)
+                files, fields = parse_multipart(ctype, bytes(body))
+                del body
+                if not files:
+                    return self._json(400, {"error": "no files in that upload"})
+                try:
+                    batch = attachments.prepare_for(server.brain, files, server.data_dir, limits, server.llm_cfg)
+                except Exception as e:  # noqa: BLE001  a bad file never takes the server down
+                    server.log(f"[web] couldn't take those files: {e}")
+                    return self._json(500, {"error": "couldn't read those files"})
+                return self._json(200, server.add_staged(batch, fields.get("to"), limits))
 
             def _chats_post(self, path: str, data: dict):
                 from stella.chats import valid_id
@@ -550,6 +819,9 @@ class WebServer:
                              "history": list(server.bus.history), "partial": server.bus.partial,
                              "hint": server.bus.mode.get("hint", ""), "muted": server.bus.muted,
                              **server.hello(), "remote": self.who != "local"}
+                    if server.limits is not None and server.brain is not None and server.data_dir is not None:
+                        hello["attach"] = {"max_file_mb": server.limits.max_file_mb,
+                                           "max_files": server.limits.max_files}
                     if server.chats is not None:
                         hello["chat"] = server.chats.current()
                         hello["turn"] = getattr(server.bus, "turn", None)
