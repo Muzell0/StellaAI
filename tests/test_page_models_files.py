@@ -3,12 +3,14 @@ what they say and sit behind the same checks as every other route (this PC with 
 with its cookie, nobody else; POSTs need X-Stella and a matching Origin), and the main loop carries the
 files into the brain, the chat file and the cut-off paths. Fake Ollama, fake brain, real HTTP on 127.0.0.1."""
 
+import base64
 import http.client
 import json
 import queue
 import struct
 import sys
 import threading
+import time
 import uuid
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,7 +41,7 @@ def png(w=2, h=2) -> bytes:
 
 # ---------------------------------------------------------------- a fake Ollama
 
-OLLAMA = {"up": True, "requests": []}
+OLLAMA = {"up": True, "requests": [], "chats": []}
 TAGS = [
     {"name": "qwen3:8b", "size": int(5.2 * GB), "details": {"family": "qwen3", "parameter_size": "8.2B"}},
     {"name": "gemma3:12b", "size": int(8.1 * GB), "details": {"family": "gemma3", "parameter_size": "12.2B"}},
@@ -73,6 +75,15 @@ class FakeOllama(BaseHTTPRequestHandler):
         OLLAMA["requests"].append(self.path)
         if self.path == "/api/show" and body.get("model") in SHOW:
             return self._json({"capabilities": SHOW[body["model"]]})
+        if self.path == "/api/chat":
+            OLLAMA["chats"].append(body)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            for obj in ({"message": {"content": "A tiny orange square."}, "done": False},
+                        {"message": {"content": ""}, "done": True}):
+                self.wfile.write((json.dumps(obj) + "\n").encode())
+            return
         self._json({"error": "model not found"}, 404)
 
 
@@ -633,3 +644,58 @@ def test_reload_skips_missing_files_and_bad_ids(tmp_path):
     assert attachments.reload(FileBrain(), tmp_path / "data", "../x") == []
     assert attachments.discard_batch(tmp_path / "data", "../x") is False
     assert attachments.discard_batch(tmp_path / "data", b.id) and not (tmp_path / "data" / "attachments" / b.id).exists()
+
+
+def test_page_never_puts_file_or_model_names_into_html():
+    """Names come from his files and the LLM server: the page sets them as text, never as markup."""
+    import re
+    js = (ROOT / "stella" / "web" / "index.html").read_text(encoding="utf-8")
+    for line in js.splitlines():
+        if "innerHTML" in line:
+            assert not re.search(r"\b(c|f|m|x|a|r|name|data)\.(name|reason|note|command|why|fit_note)\b", line), line
+            assert "${name}" not in line and "S.model" not in line, line
+
+
+def test_end_to_end_a_picture_reaches_ollama(tmp_path, ollama, monkeypatch):
+    """Upload and send over HTTP, through the text loop and core, into a real Brain: the picture goes to
+    Ollama in its images field on that turn only, and the chat shows the file on his message."""
+    from stella.brain import Brain
+
+    class Stdin:
+        def __iter__(self):
+            threading.Event().wait()
+            return iter(())
+
+    monkeypatch.setattr(sys, "stdin", Stdin())
+    brain = Brain({"base_url": ollama + "/v1", "model": "gemma3:12b", "provider": "ollama", "style_notes": False},
+                  {"name": "Stella", "user_name": "Sam"})
+    bus, inbox = Bus(), queue.Queue()
+    st = core.Stella({"assistant": {"name": "Stella"}, "debug": {}, "tts": {}}, brain, Spk(), bus=bus)
+    st.chats = ChatSession(ChatStore(tmp_path / "chats"), brain, bus=bus)
+    st.data_dir = tmp_path / "data"
+    web = WebServer({"port": free_port()}, bus, inbox, hello=lambda: {}, timers=lambda: [], log=lambda line: None,
+                    chats=st.chats)
+    web.brain, web.data_dir, web.limits = brain, st.data_dir, attachments.Limits()
+    web.start()
+    loop = threading.Thread(target=modes.run_text, args=(st, inbox), daemon=True)
+    loop.start()
+    try:
+        OLLAMA["chats"].clear()
+        _, batch = upload(web, [("shot.png", png())])
+        assert batch["accepted"][0]["send"] is True                      # gemma3 can see
+        assert local(web, "POST", "/api/send", {"text": "what is this?", "attachments": batch["id"]})[0] == 200
+        deadline = time.monotonic() + 5
+        while len(st.chats.current()["messages"]) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        turn = OLLAMA["chats"][-1]["messages"][-1]
+        assert turn["role"] == "user" and turn["images"] == [base64.b64encode(png()).decode()]
+        assert "[picture: shot.png]" in turn["content"] and "His message:]\n\nwhat is this?" in turn["content"]
+        msgs = st.chats.current()["messages"]
+        assert msgs[0]["files"][0]["name"] == "shot.png" and msgs[1]["text"] == "A tiny orange square."
+        assert brain.history[0]["content"] == "what is this?\n[attached: shot.png]"
+        status, headers, body = local(web, "GET", f"/api/attachments/{msgs[0]['batch']}/shot.png")
+        assert status == 200 and body == png()
+    finally:
+        inbox.put(("eof", None))
+        loop.join(timeout=3)
+        web.stop()
