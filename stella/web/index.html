@@ -231,7 +231,7 @@ const $ = id => document.getElementById(id);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ------------------------------------------------------------------ state
-const S = {name: "Stella", user: "", mode: "", state: "offline", hint: "", vault: null,
+const S = {name: "Stella", user: "", mode: "", state: "offline", hint: "", vault: null, muted: false,
            timers: [], current: null, pending: [], wakeThreshold: 0.5, level: 0};
 
 const CAPTIONS = {
@@ -251,9 +251,11 @@ function setState(s, extra) {
   S.state = s;
   const st = $("status");
   st.dataset.s = s;
-  $("statustxt").textContent = s === "idle" && S.hint ? `${STATUS.idle}: ${S.hint}` : (STATUS[s] || s);
+  $("statustxt").textContent = s === "idle" && S.muted ? "Mic muted" :
+    s === "idle" && S.hint ? `${STATUS.idle}: ${S.hint}` : (STATUS[s] || s);
   let [h, sub] = CAPTIONS[s] || ["", ""];
   if (s === "idle") h = S.hint ? S.hint + "." : `Say "${S.name}".`;
+  if (s === "idle" && S.muted) { h = "Mic muted."; sub = "type to me, or unmute from the tray icon"; }
   if (s === "listening" && extra && extra.seconds > 5.5) sub = "go ahead, I'm still here";
   $("capt").textContent = h || "";
   $("capsub").textContent = sub || "";
@@ -425,6 +427,7 @@ function onEvent(e) {
       $("kMode").textContent = e.mode || "–";
       $("msg").placeholder = `Type to ${S.name}…`;
       $("mic").disabled = e.mode === "text";
+      S.muted = !!e.muted;
       log.innerHTML = ""; S.current = null;
       if (!(e.history || []).length) log.innerHTML = '<div class="empty" id="empty"><h3>Nothing said yet.</h3>Talk to her out loud, or type below. Everything she hears and says shows up here.</div>';
       for (const h of e.history || []) replay(h);
@@ -435,6 +438,7 @@ function onEvent(e) {
       break;
     }
     case "mode": S.hint = e.hint || ""; if (S.state === "idle") setState("idle"); break;
+    case "mute": S.muted = !!e.on; if (S.state === "idle") setState("idle"); break;   // the tray icon's Mute mic
     case "state":
       setState(e.state, e);
       if (e.state === "thinking" && !S.current) S.current = thinkingBubble();

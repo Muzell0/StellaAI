@@ -28,7 +28,11 @@ def check_python() -> None:
 
 
 def check_imports() -> None:
-    for mod in ("numpy", "sounddevice", "faster_whisper", "openai", "httpx", "yaml", "dotenv", "kokoro", "pyttsx3", "silero_vad", "openwakeword", "psutil", "livekit"):
+    mods = ["numpy", "sounddevice", "faster_whisper", "openai", "httpx", "yaml", "dotenv", "kokoro", "pyttsx3",
+            "silero_vad", "openwakeword", "psutil", "livekit"]
+    if sys.platform == "win32":
+        mods += ["pystray", "PIL"]   # her tray icon (optional: she runs without it)
+    for mod in mods:
         try:
             importlib.import_module(mod)
             print(f"{OK} import {mod}")

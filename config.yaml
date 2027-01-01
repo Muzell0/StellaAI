@@ -170,6 +170,10 @@ web:
   open_browser: true              # open the page automatically when Stella boots
   theme: eye                      # eye, ascii (black hole in text) or space. Press T on the page to switch.
 
+tray:                             # her icon by the clock: open her page, mute the mic, show/hide the console, restart, quit
+  enabled: auto                   # auto = on for Windows, off elsewhere. true / false to choose. --no-tray skips it once
+  hide_console: false             # true = hide her console window once the icon is up (the icon's menu brings it back)
+
 remote:                           # keychain remote (ESP32 button): wake / hold-to-talk / stop. See hardware/esp32_remote/
   enabled: false                  # off by default
   host: 127.0.0.1                 # 0.0.0.0 lets devices on your home Wi-Fi reach it (it still refuses anything not on your LAN)

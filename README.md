@@ -11,7 +11,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
                               starts talking before she's done thinking
 ```
 
-> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. Next up: a tray icon, Google Calendar and phone access. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser and an icon by the clock. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. Next up: Google Calendar and phone access. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it's built
 
@@ -25,6 +25,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
 | Hands | Does things: timers, alarms, apps, sites, PC stats, media | Ollama tool calling + small Python tools in `stella/tools/` |
 | Memory | Remembers your chats and facts about you, searches your notes, saves new ones | A private conversation log and facts file, plus any Obsidian vault or `.md` folders you connect |
 | Her page | See and type to her, timers and alarms, her eyes | A local web page (`http://127.0.0.1:8765`), no extra installs |
+| Tray icon | Runs her in the background: open her page, mute the mic, restart, quit | [pystray](https://github.com/moses-palmer/pystray) (Windows) |
 
 The latency trick: the brain streams its reply token by token, the reply gets cut into sentences, and each sentence goes to the voice the moment it's finished. While sentence one is playing, sentence two is already being synthesized. So Stella starts talking about as fast as the first sentence is generated.
 
@@ -131,7 +132,15 @@ python main.py
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
 - **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
-- **Shut down:** say or type **"goodbye Stella"**.
+- **Shut down:** say or type **"goodbye Stella"**, or pick **Quit** on her tray icon.
+- **Tray icon (Windows):** while she runs, her icon sits by the clock, and hovering over it shows what she's doing (waiting, listening, thinking, talking, muted). Right-click it to:
+  - **Open her page** (double-clicking the icon does this too)
+  - **Mute mic**: she stops listening for her name and can't be talked over, until you click it again. Typing still works, and so does the mic button on her page (that's you asking on purpose). Her page says "Mic muted" meanwhile.
+  - **Show console / Hide console**: her console window, so she can run in the background with nothing on the taskbar. To hide it every time she starts, set `tray.hide_console: true`.
+  - **Restart**: she signs off and starts fresh (opened from Stella.exe, she checks for updates on the way back up; her page reconnects by itself)
+  - **Quit**: the same sign-off as "goodbye"
+
+  No icon this time: `python main.py --no-tray`. Never: `tray.enabled: false`. It needs `pystray` and `Pillow` (both in requirements.txt, so the setup and her updates install them); if they're missing she says so at boot and runs without the icon.
 
 Out of the box she uses the **name check** (Whisper listens for her name). For a proper Alexa-style wake word, train "Hey Stella" with [docs/WAKE_WORD.md](docs/WAKE_WORD.md) and drop the file in `models/`. She switches over automatically.
 
@@ -281,6 +290,8 @@ Everything lives in [`config.yaml`](config.yaml). The ones you'll actually touch
 | `tools.apps` | Your own app shortcuts, like `my notes: C:\Users\you\notes.txt`. |
 | `knowledge.sources` | Folders of notes she can search (put these in `config.local.yaml`). |
 | `web.port` / `web.open_browser` | Her page's port, and whether it opens on boot. |
+| `tray.enabled` | Her icon by the clock: `auto` (on for Windows, off elsewhere), `true` or `false`. `--no-tray` skips it for one run. |
+| `tray.hide_console` | `true` hides her console window once the icon is up (the icon's menu brings it back). Off by default. |
 
 **Your own settings go in `config.local.yaml`** (gitignored). It only needs the lines you want to change; everything else comes from `config.yaml`. Start from `config.local.example.yaml`.
 
@@ -362,6 +373,12 @@ YAML wants consistent spaces: everything under a section (like `tts:`) indented 
 **She keeps saying the same line, or keeps bringing up one topic**
 She tracks that herself and nudges off it, and lines she already said aren't spoken again. If a phrase still sticks, check `prompts/stella_examples.md` and your `about_me.md` for it.
 
+**No tray icon**
+Look for the `[boot] tray icon:` line. If it says pystray or Pillow isn't installed, run `pip install pystray Pillow` in her venv (Stella.exe does this by itself after an update). Windows may also tuck new icons under the **^** arrow by the clock: drag hers out to keep it in view.
+
+**Hide console does nothing**
+On Windows 11, when Windows Terminal is the default terminal, the console is a Terminal tab that Windows won't let her hide. Set Settings > System > For developers > Terminal to **Windows Console Host** and it works.
+
 **Replies are slow to start**
 Check the timing line after each reply. If `first word` is big, the LLM is the bottleneck (try a smaller model, or make sure `disable_thinking: true` for Qwen3). If `stt` is big, Whisper's on CPU or the model's too large.
 
@@ -404,6 +421,7 @@ StellaAI/
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
+│   ├── tray.py             the icon by the clock: her page, mute, console, restart, quit
 │   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
 ├── voices/                 voice clips for Chatterbox to clone (WAVs gitignored)
 ├── scripts/

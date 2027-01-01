@@ -14,7 +14,7 @@
 - [x] Gapless playback through one open stream, with punctuation-based pauses
 - [x] Type or talk in voice mode
 
-## Phase 2: Feels alive (in progress)
+## Phase 2: Feels alive ✅ (done)
 - [x] Hands-free: always-on mic with a wake state machine
 - [x] Name check wake: "Stella, ..." in one breath (Whisper), works with no training
 - [x] openWakeWord support: drop in models/hey_stella.onnx and she switches automatically
@@ -26,7 +26,7 @@
 - [x] Thinking sound / more sound effects (soft pulse when a reply is slow, timer ding, "didn't catch that" blip)
 - [x] Windows installer (Stella-Setup.exe): her own Python, Ollama and her brain, Start menu, start with Windows, uninstall that keeps your data if you want; updates herself on launch
 - [x] Ideas from Kelpie (saykelpie.com): Whisper expects your names (her name, yours, stt.extra_words, your app shortcuts and installed apps), Whisper starts on what you said the moment you pause instead of after the full silence, and llm.model: auto picks the Qwen3 that fits the graphics card (installer too)
-- [ ] Run as a background app with a tray icon
+- [x] Run as a background app with a tray icon (open her page, mute the mic, show/hide the console, restart, quit; the tooltip shows her state)
 
 ## Phase 3: Tools (Stella actually does stuff) (in progress)
 - [x] Tool-calling loop in the brain (Ollama native tools, multi-round)

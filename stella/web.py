@@ -39,6 +39,8 @@ class Bus:
         self.state = "booting"
         self.mode: dict = {}        # hands-free or text, and the wake hint ("Say "Hey Stella"")
         self.partial = ""           # the reply being written right now, for a page opened mid-sentence
+        self.muted = False          # the mic is muted (from the tray icon): she isn't listening for her name
+        self._watchers: list = []   # functions called with every event (the tray icon's tooltip)
 
     def emit(self, kind: str, **data) -> None:
         event = {"type": kind, "t": time.time(), **data}
@@ -51,9 +53,17 @@ class Bus:
                 self.partial += data.get("text", "")
             elif kind in ("user", "reply", "error"):
                 self.partial = ""
+            elif kind == "mute":
+                self.muted = bool(data.get("on"))
             if kind in KEEP_EVENTS:
                 self.history.append(event)
             subs = list(self._subs)
+            watchers = list(self._watchers)
+        for fn in watchers:
+            try:
+                fn(event)
+            except Exception:  # noqa: BLE001  a broken watcher never stops her
+                pass
         for q in subs:
             try:
                 q.put_nowait(event)
@@ -66,6 +76,11 @@ class Bus:
             self._subs.append(q)
         return q
 
+    def watch(self, fn: Callable[[dict], None]) -> None:
+        """Call fn(event) for every event, on whichever thread emitted it. Keep fn quick."""
+        with self._lock:
+            self._watchers.append(fn)
+
     def unsubscribe(self, q: queue.Queue) -> None:
         with self._lock:
             if q in self._subs:
@@ -75,8 +90,12 @@ class Bus:
 class NullBus:
     """Used when the web page is off, so the rest of the code can always call bus.emit()."""
     state = "idle"
+    muted = False
 
     def emit(self, kind: str, **data) -> None:
+        pass
+
+    def watch(self, fn) -> None:
         pass
 
 
@@ -166,7 +185,8 @@ class WebServer:
                     self.end_headers()
                     hello = {"type": "hello", "t": time.time(), "state": server.bus.state,
                              "history": list(server.bus.history), "partial": server.bus.partial,
-                             "hint": server.bus.mode.get("hint", ""), **server.hello()}
+                             "hint": server.bus.mode.get("hint", ""), "muted": server.bus.muted,
+                             **server.hello()}
                     self.wfile.write(f"retry: 1500\ndata: {json.dumps(hello)}\n\n".encode())
                     self.wfile.flush()
                     while True:

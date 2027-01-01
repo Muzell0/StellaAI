@@ -25,6 +25,10 @@ pyttsx3>=2.90      # zero-setup Windows voice (fallback engine)
 psutil>=5.9               # PC stats
 playwright>=1.49          # read-only web browsing; then run once: python -m playwright install chromium
 
+# Tray icon (the icon by the clock: open her page, mute, restart, quit). Optional: without it she runs as before
+pystray>=0.19; sys_platform == "win32"   # the icon itself (Windows)
+Pillow>=10.0         # draws the tray icon
+
 # Config / env
 PyYAML>=6.0
 python-dotenv>=1.0

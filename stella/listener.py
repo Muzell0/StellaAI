@@ -169,6 +169,9 @@ class Listener:
         self._recent: collections.deque = collections.deque(maxlen=24)   # (frame, speech prob)
         self._speakers_seen = None
         self._held_silence: float | None = None   # normal silence_seconds while hold-to-talk is held
+        # Muted (the tray icon): no wake word, no name check, no talking over her. Recording still
+        # works when you ask for it on purpose (the page's mic button, the remote).
+        self.muted = False
 
     # ------------------------------------------------------------------ control (main thread)
 
@@ -315,7 +318,7 @@ class Listener:
     def _process_frame(self, frame: np.ndarray) -> None:
         with self._lock:
             state = self.state
-            if state == WAITING:
+            if state == WAITING or (self.muted and state in (IDLE, SPEAKING)):
                 return
 
             if state == SPEAKING:
