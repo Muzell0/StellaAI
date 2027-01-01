@@ -156,6 +156,9 @@ memory:
   conversations: true             # keep a private log of your chats (data/conversations, never pushed) and let her search it
   resume_hours: 6                 # restart within this many hours and she picks up where you left off (0 = always start fresh)
   session_gap_hours: 2            # "save tonight's chat as a note": a break longer than this starts a new sitting
+  goodbye_offer_turns: 6          # say goodbye after at least this many exchanges this sitting and she offers to save
+                                  # the chat as a vault note first (only if nothing was saved yet). 0 = never offer.
+  goodbye_answer_seconds: 10      # how long she waits for your yes before she just signs off
   vault_saves: ask                # ask = she offers to save things to your vault and waits for a yes
                                   # auto = she decides herself and tells you. off = she never writes to your vault.
   vault_folder: Stella            # the ONLY folder she ever writes in (inside your first knowledge source)

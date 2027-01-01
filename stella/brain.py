@@ -215,6 +215,21 @@ class Brain:
             for _ in self._stream_openai(messages, max_tokens=1):
                 pass
 
+    def complete(self, system: str, text: str, max_tokens: int | None = None) -> str:
+        """One quick job on the side (like writing up tonight's chat as a note): a fresh conversation with
+        no tools, no history and no personality prompt. Nothing here goes into her memory of the chat."""
+        if self.disable_thinking:
+            system += "\n/no_think"
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
+        if self.provider == "ollama":
+            stream = self._stream_ollama(messages, max_tokens, use_tools=False)
+        else:
+            stream = self._stream_openai(messages, max_tokens)
+        think = ThinkFilter()
+        out = [think.feed(piece) for piece in stream]
+        out.append(think.flush())
+        return "".join(out).strip()
+
     def reset(self) -> None:
         self.history.clear()
 
@@ -224,7 +239,8 @@ class Brain:
         url = self.base_url
         return url[: -len("/v1")] if url.endswith("/v1") else url
 
-    def _stream_ollama(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
+    def _stream_ollama(self, messages: list[dict], max_tokens: int | None = None,
+                       use_tools: bool = True) -> Iterator[str]:
         body = {
             "model": self.model,
             "messages": messages,
@@ -238,7 +254,7 @@ class Brain:
         }
         if self.disable_thinking and self._send_think:
             body["think"] = False
-        if self.tools is not None:
+        if self.tools is not None and use_tools:
             # Always send the tools (even for warmup) so the cached prompt prefix matches.
             body["tools"] = self.tools.schemas()
 
@@ -269,7 +285,7 @@ class Brain:
                         self.last_stats = _ollama_stats(data)
         if retry_without_think:
             self._send_think = False
-            yield from self._stream_ollama(messages, max_tokens)
+            yield from self._stream_ollama(messages, max_tokens, use_tools)
 
     def _stream_openai(self, messages: list[dict], max_tokens: int | None = None) -> Iterator[str]:
         if self._openai is None:

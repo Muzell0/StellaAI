@@ -131,7 +131,7 @@ python main.py
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
 - **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
 - **Type instead:** type on her page, or in the terminal window and press Enter.
-- **Shut down:** say or type **"goodbye Stella"**.
+- **Shut down:** say or type **"goodbye Stella"**. After a long chat she first asks whether to save it to your vault as a note; say yes, or just stay quiet (or say goodbye again) and she signs off. Ctrl+C always quits right away.
 
 Out of the box she uses the **name check** (Whisper listens for her name). For a proper Alexa-style wake word, train "Hey Stella" with [docs/WAKE_WORD.md](docs/WAKE_WORD.md) and drop the file in `models/`. She switches over automatically.
 
@@ -158,7 +158,7 @@ Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mod
 | "What did I save about Roblox prompting?" / "what's in my studio brief?" | your notes (once you connect them, below) |
 | "What's the newest thing in my drop folder?" / "what did my lab report say about gravity?" | documents you dropped in your watch folder (below) |
 | "What did I say about the NAS last week?" / "remember when we talked about leg day?" | past conversations |
-| "What did we cover tonight?" / "save tonight's chat as a note" / "recap today" | reads back this sitting (or today) from her log, then sums it up or saves it as a note |
+| "What did we cover tonight?" / "save tonight's chat as a note" / "recap today" | reads back this sitting (or today) from her log, then sums it up or saves it as a note (after a long chat she also offers this when you say goodbye) |
 | "Remember that I lift on Mondays" / "what do you know about me?" / "forget the thing about Mondays" | facts about you |
 | "Save that to my vault" / (or she offers: "want me to save that?") | new note in your vault's `Stella/` folder |
 | "What's the weather?" / "will it rain tomorrow in Philly?" / "what's the weather this week?" | weather (Open-Meteo, no API key needed) |
@@ -223,6 +223,8 @@ measures how much of her voice reaches the mic and works it out herself within a
 | `ask` (default) | She offers ("want me to save that?") and saves only if you say yes. The yes is checked in code, and an offer only counts for your very next message. If *you* asked her to save it, she just does. |
 | `auto` | She decides on her own and tells you she saved it. |
 | `off` | She never writes to your vault. |
+
+**She offers to save tonight's chat when you say goodbye.** If you've talked for a while (at least `memory.goodbye_offer_turns` exchanges this sitting, 6 by default) and nothing from this sitting went to your vault yet, "goodbye Stella" gets one question first: "Before I go, want me to save tonight's chat to your vault?" Answer out loud or by typing, the same as any reply. On a yes she writes the chat up as a short note (decisions, plans, ideas, follow ups), saves it, tells you the title, then signs off. A no, anything unclear, silence for `memory.goodbye_answer_seconds` (10), or a second "goodbye" and she just signs off. In `auto` mode she skips the question and saves it. If her brain or the save fails, she says so and shuts down anyway (the chat is still in her log). `memory.goodbye_offer_turns: 0` turns the offer off.
 
 Notes go in one folder, `memory.vault_folder` (default `Stella/`, inside your first knowledge source), with a `Stella.md` hub note listing everything she's saved. She only ever creates new files there. She can't touch anything else in your vault, and she never overwrites even her own notes.
 
@@ -401,6 +403,7 @@ StellaAI/
 │   ├── config.py           loads config.yaml + config.local.yaml
 │   ├── knowledge.py        indexes your notes for search
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
+│   ├── goodbye.py          "save tonight's chat?" when you say goodbye after a long chat
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
