@@ -219,7 +219,7 @@ body.ascii #hints span,body.ascii #toast{font-family:var(--mono)}
 <div id="hints" class="glass">
   <span><kbd>Enter</kbd>send</span>
   <span><kbd>Shift Enter</kbd>new line</span>
-  <span><kbd>Ctrl Space</kbd>talk / done</span>
+  <span id="talkhint"><kbd>Ctrl Space</kbd>talk / done</span>
   <span><kbd>/</kbd>type</span>
   <span><kbd>T</kbd>theme</span>
 </div>
@@ -231,7 +231,7 @@ const $ = id => document.getElementById(id);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ------------------------------------------------------------------ state
-const S = {name: "Stella", user: "", mode: "", state: "offline", hint: "", vault: null,
+const S = {name: "Stella", user: "", mode: "", state: "offline", hint: "", vault: null, remote: false,
            timers: [], current: null, pending: [], wakeThreshold: 0.5, level: 0};
 
 const CAPTIONS = {
@@ -255,13 +255,14 @@ function setState(s, extra) {
   let [h, sub] = CAPTIONS[s] || ["", ""];
   if (s === "idle") h = S.hint ? S.hint + "." : `Say "${S.name}".`;
   if (s === "listening" && extra && extra.seconds > 5.5) sub = "go ahead, I'm still here";
+  if (s === "idle" && S.remote) sub = "or type to her below";   // the mic is on her PC, not this phone
   $("capt").textContent = h || "";
   $("capsub").textContent = sub || "";
   const on = s === "listening" || s === "hearing";
   $("mic").classList.toggle("on", on);
   $("mic").title = on ? "Done talking (Ctrl+Space)" : "Talk (Ctrl+Space)";
   $("mic").setAttribute("aria-label", on ? "Done talking" : "Talk to Stella");
-  $("conn").textContent = s === "offline" ? "offline" : "online · local";
+  $("conn").textContent = s === "offline" ? "offline" : S.remote ? "online · phone" : "online · local";
   orb.target(s);
 }
 
@@ -424,7 +425,10 @@ function onEvent(e) {
       $("kNotes").textContent = e.notes ? `${e.notes.sources.join(", ")} (${e.notes.access || "read-only"})` : "none";
       $("kMode").textContent = e.mode || "–";
       $("msg").placeholder = `Type to ${S.name}…`;
-      $("mic").disabled = e.mode === "text";
+      S.remote = !!e.remote;                 // a phone over Tailscale: it can type, but her mic is on the PC
+      $("mic").disabled = e.mode === "text" || S.remote;
+      $("mic").style.display = S.remote ? "none" : "";
+      $("talkhint").style.display = S.remote ? "none" : "";
       log.innerHTML = ""; S.current = null;
       if (!(e.history || []).length) log.innerHTML = '<div class="empty" id="empty"><h3>Nothing said yet.</h3>Talk to her out loud, or type below. Everything she hears and says shows up here.</div>';
       for (const h of e.history || []) replay(h);
@@ -525,6 +529,7 @@ $("compose").addEventListener("submit", async e => {
   catch (err) { el.querySelector("small").textContent = "didn't send"; S.pending = S.pending.filter(x => x !== p); }
 });
 async function talk() {
+  if (S.remote) return toast("The mic only works on her PC. Type to her here.");
   if (S.mode === "text") return toast("The mic is off in --text mode.");
   if (S.state === "offline") return toast(`${S.name} is offline.`);
   try { await post("/api/listen"); } catch (e) { toast("Couldn't reach her."); }

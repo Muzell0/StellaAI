@@ -11,7 +11,7 @@ A personal AI assistant that runs **100% locally**. Say "Hey Stella," talk, and 
                               starts talking before she's done thinking
 ```
 
-> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. Next up: a tray icon, Google Calendar and phone access. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** She listens hands-free with her own "Hey Stella" wake word, answers out loud, and you can talk over her (barge-in). She uses tools (timers, alarms, apps, sites, web lookups, weather, PC stats, media, your Pulsar music player), remembers your conversations and facts about you, searches your notes and can save new ones, and has her own page in your browser. Her voice is swappable (Kokoro, Chatterbox, ElevenLabs, or one that's hers). She installs with a normal Windows setup and updates herself. You can open her page on your phone over Tailscale. Next up: a tray icon and Google Calendar. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it's built
 
@@ -138,6 +138,39 @@ Out of the box she uses the **name check** (Whisper listens for her name). For a
 Prefer pressing a key? `python main.py --ptt` is the old press-Enter-to-talk mode.
 
 **Keychain remote (optional):** a one-button ESP32 remote on your Wi-Fi can wake her (click), hold-to-talk, or make her stop (double-click). It's off by default, needs a token you make with `python scripts/remote_token.py`, and only answers your home network. Parts, wiring, sketch, and setup: [hardware/esp32_remote/README.md](hardware/esp32_remote/README.md).
+
+### Her page on your phone (Tailscale)
+
+Open her page on your phone, anywhere, and type to her and read her replies. It goes over
+[Tailscale](https://tailscale.com) (a free private network between your own devices), so nothing is opened
+to the internet. It's off by default.
+
+1. Install Tailscale on the PC and your phone and sign in to the same account on both.
+2. On the PC, make a key: `python scripts/phone_token.py`. Paste the two lines it prints into `config.local.yaml`:
+
+   ```yaml
+   web:
+     phone_access: true
+     phone_token: <the key it printed>
+   ```
+
+3. Restart her. The boot lines show the address to open, like `http://your-pc:8765`. If Windows asks whether
+   Python may use networks, allow it.
+4. Pair the phone once: run `python scripts/phone_token.py --link` and open that link on the phone (send it
+   to yourself privately, then delete the message). It signs the phone in and takes the key out of the
+   address bar. After that, just open `http://your-pc:8765` (add it to your home screen).
+
+What it does and doesn't allow:
+
+- This PC keeps working with no key, same as always.
+- Only devices on your Tailscale network get in, and only after pairing. Your Wi-Fi, the internet and
+  proxies (`tailscale serve`/`funnel`, don't use them for this) are refused even with the key, and each
+  refused address is logged once. The key itself is never logged.
+- The phone can type and read, but the mic button is hidden there: her mic is on the PC.
+- Lost a phone, or want everyone signed out? Make a new key with `python scripts/phone_token.py`, put it
+  in `config.local.yaml`, restart her and pair again.
+- Page won't load on the phone? Check Tailscale is on on both, try the other address from the boot lines,
+  and check Windows Firewall lets Python accept connections on the network Tailscale uses.
 
 ### Things she can do
 
@@ -401,7 +434,7 @@ StellaAI/
 │   ├── config.py           loads config.yaml + config.local.yaml
 │   ├── knowledge.py        indexes your notes for search
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
-│   ├── web.py              her page: local server + live event stream
+│   ├── web.py              her page: local server + live event stream (+ phone access over Tailscale)
 │   ├── web/index.html      the page itself
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
 │   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
@@ -413,7 +446,8 @@ StellaAI/
 │   ├── make_voice.py       make her own voice: record, prep, check a clip, or blend Kokoro voices
 │   ├── voice_server.py     Chatterbox's voice server (runs in .venv-voice; Stella starts it)
 │   ├── transcribe_videos.py  turn a folder/zip of videos into one transcript
-│   └── remote_token.py     make a token for the keychain remote
+│   ├── remote_token.py     make a token for the keychain remote
+│   └── phone_token.py      make the phone key, or print the link that pairs your phone
 ├── hardware/esp32_remote/  the keychain remote: ESP32 sketch + setup notes
 ├── tests/                  run with: python -m pytest (GitHub Actions runs them too)
 └── docs/                   ROADMAP.md, VOICES.md, WAKE_WORD.md
