@@ -196,7 +196,7 @@ web:
   open_as: auto                   # how her page opens when she starts: window (her own app window, no address bar;
                                   # Edge or Chrome app mode), browser (a normal tab) or none. auto = window on
                                   # Windows, browser elsewhere. --window / --browser / --no-browser pick once
-  open_browser: true              # false = don't open anything when she starts (same as open_as: none)
+  open_browser: true              # the old switch: false = open nothing on start (only while open_as is auto)
   theme: eye                      # eye, ascii (black hole in text) or space. Press T on the page to switch.
   phone_access: false             # open her page on your phone over Tailscale (type to her, read her replies).
                                   # On: this PC still needs no key; Tailscale devices need the key; everything else is refused.
