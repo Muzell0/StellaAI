@@ -1036,9 +1036,14 @@ $("compose").addEventListener("submit", async e => {
   const p = {text, el}; S.pending.push(p);
   try { await post("/api/send", batch ? {text, attachments: batch} : {text}); }
   catch (err) {
-    el.querySelector("small").textContent = err.message === "409" ? "files expired: attach them again" : "didn't send";
     S.pending = S.pending.filter(x => x !== p);
-    if (err.message !== "409" && !S.batch) { S.files = kept.files; S.batch = kept.batch; drawChips(); }
+    if (err.message === "409") {            // her PC restarted since he attached them: words back in the box
+      el.remove(); if (!msg.value) { msg.value = text; grow(); }
+      if (!log.querySelector(".msg")) log.innerHTML = EMPTY;
+      return toast("Those files aren't on her PC any more. Attach them again, then send.", 5000);
+    }
+    el.querySelector("small").textContent = "didn't send";
+    if (!S.batch) { S.files = kept.files; S.batch = kept.batch; drawChips(); }
   }
 });
 async function talk() {
@@ -1322,7 +1327,7 @@ function addFiles(list) {
     S.files = S.files.filter(c => c.token !== token);
     if (status === 200) fromBatch(data, S.files.filter(c => c.status === "bad"));
     else S.files = S.files.concat(ups.map(u => ({name: u.name, size: u.size, status: "bad", reason: data.error || "couldn't upload it"})));
-  }).finally(() => { S.uploading--; drawChips(); });
+  }).catch(err => console.error(err)).finally(() => { S.uploading--; drawChips(); });   // the chain never stays broken
 }
 async function removeChip(c) {
   if (c.status !== "ok" || !S.batch) { S.files = S.files.filter(x => x !== c); return drawChips(); }

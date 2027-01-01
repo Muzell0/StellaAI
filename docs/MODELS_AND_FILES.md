@@ -1,6 +1,6 @@
 # Picking her brain, and attaching files
 
-Two engine modules for Stella's chat page. They have clean Python APIs and tests; the page wires them in.
+Two engine modules for Stella's chat page, and how her page uses them.
 
 - `stella/models.py`: which models are installed, which fit the graphics card, what each can do, switching
   at runtime, and remembering the pick.
@@ -114,3 +114,37 @@ back, use `serving_headers(name)`: pictures show inline, everything else only do
 - The system prompt and older turns don't change, so the server's prompt cache keeps working.
 - Only that turn carries the files. Her memory keeps your words plus `[attached: name]`, so later turns
   don't resend big files.
+
+## On her page
+
+### The model picker
+
+The button in the chat header shows her current model and its fit badge. It opens a list from
+`GET /api/models` (`list_models` plus `suggestions`, her warm-up state, and whether she's replying). Picking
+one sends `POST /api/model {name}`, which only queues `("model", name)` for the main loop: the switch
+(`switch_model`, saved to settings.json) happens between replies, never in the middle of one. The main loop
+then sends a `model` event to the page (`warm: warming`), and another once `brain.warm_state` says `ready`
+or `failed: why`. The picker is off while she replies and while a model warms up.
+
+### Attaching files
+
+1. Picking, dropping or pasting files uploads them right away as `multipart/form-data` to `POST /api/attach`.
+   The server refuses a body bigger than `max_files` x `max_file_mb` (plus 1 MB for the form) before reading
+   it, then runs `prepare_for` (which saves the files) and keeps the batch waiting. The answer is the batch
+   (accepted files with their notes) plus what this upload refused, with reasons. No paths on the PC are sent.
+2. Adding more files sends them with `to: <batch id>`, and they join the same batch (`merge`: renamed if a name
+   is taken, still at most `max_files`). The x on a chip calls `POST /api/attach/remove {id, name}` (`drop`),
+   which deletes that copy. A batch left waiting for two hours, or dropped whole (`/api/attach/discard`), is
+   deleted. A batch that was sent belongs to its chat and is never deleted this way.
+3. `POST /api/send {text, attachments: <batch id>}` takes the batch off the waiting list (so it's sent once)
+   and queues the message with its files. A message can be files alone.
+4. The main loop passes `batch.accepted` to `brain.stream_reply(text, attachments=...)`, the copy guard's
+   retry too. If he stops or talks over her, her memory keeps his words plus `[attached: name]`, as it does
+   for a finished turn. The chat file keeps the message's `files` (name, kind, size, mime) and `batch` id, so
+   the page can show them again, and reopening the chat gives her memory the same `[attached: ...]` line.
+5. **Regenerate** reads the files back from their saved copies (`reload`) and sends them again.
+6. `GET /api/attachments/<id>/<name>` serves a saved file with `serving_headers`: pictures inline, everything
+   else as a download, `nosniff`, and a sandbox CSP. Only a real file directly inside that batch's folder is
+   ever served (`saved_file`), never the manifest.
+
+Voice turns never carry files. Every route sits behind the same access check as the rest of her page.

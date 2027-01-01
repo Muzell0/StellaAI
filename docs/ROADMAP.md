@@ -68,7 +68,7 @@
 - [x] Her replies as safe markdown (bold, italics, lists, code blocks with Copy, web links only), Copy on every message, Regenerate her last reply, Stop mid-reply
 - [x] Works on the phone too: the sidebar becomes a slide-over drawer, and every new route sits behind the same phone key check
 - [x] Fully offline page (no web fonts or CDNs)
-- [ ] Model picker (switch her brain from the page)
-- [ ] File attachments (drop a file or picture into a chat)
-- [ ] Installable phone app (PWA: home screen icon, full screen)
+- [x] Model picker (switch her brain from the page): installed models with fit badges and what each can do, pull commands to copy, switches wait for her to finish a reply, warming up shown, the pick sticks
+- [x] File attachments (drop a file or picture into a chat): paperclip, drag and drop and paste, chips before sending, hard limits on her PC, files kept on the message and sent again by Regenerate
+- [x] Installable phone app (PWA: home screen icon, full screen): manifest, icons, iOS tags, safe-area padding, a shell-only service worker
 - [ ] Desktop app window (her page in its own window instead of a browser tab)

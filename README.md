@@ -132,6 +132,8 @@ python main.py
 - **Keep talking:** after she answers, she listens for a few more seconds, so you can reply without saying her name again. If you stay quiet, a soft chime means she went back to waiting. If a reply takes a moment, a quiet pulse plays until she starts talking, a timer or alarm rings a little bell before she tells you, and a soft low blip means she didn't catch what you said.
 - **Her page:** when she boots, **http://127.0.0.1:8765** opens in your browser. It shows what she hears and says, the notes and tools she used, your timers and alarms, and her eyes, drawn entirely in text characters: purple, half-lidded and smirking while she waits (with the occasional eye roll), attentive while she listens, glancing around while she thinks, brows bouncing while she talks, and shut when she's offline. Press **T** to switch looks (eye, ASCII black hole, or the full-color space version). Type to her there any time, or hit the mic button (or **Ctrl+Space**) instead of saying her name, and tap it again when you're done to send right away. Don't want it? `python main.py --no-web`.
 - **Her chats (like Claude or ChatGPT):** her page keeps separate conversations in a sidebar, grouped Today, Yesterday and Earlier. **New** starts a fresh chat (she forgets the last one until you go back to it), clicking a chat reopens it right where you left off (she remembers its last `llm.history_turns` exchanges), and the pencil and bin icons rename or delete one (delete asks first, on the page). What you say out loud and what you type both land in the open chat, and each new chat names itself from your first message. **Search** (or **Ctrl+K**) looks through every chat and jumps to the message that matched. Her replies show proper formatting (bold, lists, code blocks with a **Copy** button, links), every message has **Copy**, her last reply has **Regenerate** (asks again and replaces it), and **Stop** (or **Esc**) cuts her off mid-reply, the same as talking over her. Restart within `memory.resume_hours` and the chat you had open comes back. On a narrow window or your phone the sidebar slides in from the menu button. Chats are saved in `data/chats` (one file each, never pushed); `memory.chats: false` turns them off and brings back the old single running log. Switching chats while she's still answering waits for her to finish (or press Stop), so a reply always lands in the chat it started in.
+- **Pick her brain:** the button at the top of her chat shows the model she's using and whether it fits your graphics card (**fits**, **tight** or **too big**). Click it for every chat model Ollama has, with its size and what it can do (an eye: sees pictures; a wrench: uses her tools; a bulb: can think first), and click one to switch. The switch waits until she finishes a reply, the button says **warming up** while the new model loads, and your pick sticks after a restart (unless `llm.model` is set in `config.local.yaml`, which always wins). The list also suggests models worth downloading, each with its exact `ollama pull` command and a **Copy** button: run it yourself in a terminal, then open the list again. She never downloads anything herself. If Ollama isn't running, the list says so.
+- **Attach files:** the paperclip (or drag files onto the chat, or paste a picture) attaches text and code files, Word (.docx), PDF (needs `pip install pypdf`), web pages and pictures (PNG, JPEG, GIF, WebP). They show as chips above the box with their size and a thumbnail; the **x** takes one off before you send. Programs, scripts Windows would run and archives are refused with a plain reason, and so is anything over 20 MB or past 5 files a message (`attachments:` in config.yaml). She reads what's inside, but never runs or opens anything. Pictures need a model that can see: if hers can't, the chip says which installed model can (switch to it in the picker), or which one to pull. The files stay on that message in the chat (pictures show there, anything else downloads when you click it), and **Regenerate** sends them again. Copies are kept in `data/attachments` (never pushed). Voice turns never carry files. Details: [docs/MODELS_AND_FILES.md](docs/MODELS_AND_FILES.md).
 - **Type instead:** type on her page, or in the terminal window and press Enter.
 - **Shut down:** say or type **"goodbye Stella"**, or pick **Quit** on her tray icon. After a long chat, "goodbye" first asks whether to save it to your vault as a note; say yes, or just stay quiet (or say goodbye again) and she signs off. Quit on the tray icon skips the question, and Ctrl+C always quits right away.
 - **Tray icon (Windows):** while she runs, her icon sits by the clock, and hovering over it shows what she's doing (waiting, listening, thinking, talking, muted). Right-click it to:
@@ -186,6 +188,20 @@ What it does and doesn't allow:
   in `config.local.yaml`, restart her and pair again.
 - Page won't load on the phone? Check Tailscale is on on both, try the other address from the boot lines,
   and check Windows Firewall lets Python accept connections on the network Tailscale uses.
+- The paperclip works on the phone too: it offers your photo library, the camera and your files.
+
+**Add her to your home screen** (she opens full screen, with her own icon, like an app):
+
+- **iPhone (Safari):** open her page, tap **Share**, then **Add to Home Screen**. The first time you open
+  her from the home screen she may ask you to pair again, because home screen apps on iPhone keep their own
+  sign-ins apart from Safari: paste the key (the part after `key=` in the pairing link) into the box on that
+  page and tap **Pair**. Once.
+- **Android (Chrome):** open her page, tap the **three dots**, then **Add to Home screen** (or **Install app**).
+
+Over plain `http` on Tailscale, the home screen icon opens her page full screen, which is all she needs.
+Browsers keep a few app features for `https` pages only, so the small offline helper (a service worker that
+keeps a copy of her page so it opens instantly) only runs on her own PC at `127.0.0.1`. It never keeps
+anything live: her replies, your chats and the event stream always come straight from her.
 
 ### Things she can do
 
@@ -471,6 +487,8 @@ StellaAI/
 │   ├── sounds.py           chimes, timer ding, thinking sound
 │   ├── stt.py              Whisper speech-to-text
 │   ├── brain.py            talks to the local LLM
+│   ├── models.py           the model picker: installed models, will it fit the GPU, switching, your saved pick
+│   ├── attachments.py      files you attach on her page: read, checked, saved, and handed to her brain
 │   ├── speak.py            voice pipeline: chunks in, gapless audio out
 │   ├── voices.py           the voice engines: Kokoro, Chatterbox, ElevenLabs, OpenAI-style
 │   ├── voiceclip.py        her own voice: checking and tidying the clip Chatterbox clones
@@ -486,6 +504,7 @@ StellaAI/
 │   ├── web.py              her page: local server + live event stream (+ phone access over Tailscale)
 │   ├── web/index.html      the page itself
 │   ├── web/markdown.js     safe markdown for her replies (escapes everything first, web links only)
+│   ├── web/manifest.webmanifest, web/sw.js, web/icons/   the installable phone app (home screen icon)
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
 │   ├── tray.py             the icon by the clock: her page, mute, console, restart, quit
 │   └── tools/              things Stella can DO: timers, alarms, apps, system, media, notes, memory
@@ -501,7 +520,7 @@ StellaAI/
 │   └── phone_token.py      make the phone key, or print the link that pairs your phone
 ├── hardware/esp32_remote/  the keychain remote: ESP32 sketch + setup notes
 ├── tests/                  run with: python -m pytest (GitHub Actions runs them too)
-└── docs/                   ROADMAP.md, VOICES.md, WAKE_WORD.md
+└── docs/                   ROADMAP.md, VOICES.md, WAKE_WORD.md, MODELS_AND_FILES.md
 ```
 
 ## Rules for this repo
