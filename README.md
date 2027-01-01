@@ -399,11 +399,11 @@ StellaAI/
 │   ├── voiceclip.py        her own voice: checking and tidying the clip Chatterbox clones
 │   ├── text.py             sentence chunking, think-tag filter, cleanup, numbers out loud
 │   ├── style.py            keeping her human: no assistant-speak, no repeats, greetings
+│   ├── goodbye.py          "save tonight's chat?" when you say goodbye after a long chat
 │   ├── gpucheck.py         boot warning when other apps hog GPU memory
 │   ├── config.py           loads config.yaml + config.local.yaml
 │   ├── knowledge.py        indexes your notes for search
 │   ├── memory.py           conversation log, facts about you, saving new notes to her vault folder
-│   ├── goodbye.py          "save tonight's chat?" when you say goodbye after a long chat
 │   ├── web.py              her page: local server + live event stream
 │   ├── web/index.html      the page itself
 │   ├── remote.py           keychain remote endpoint (token, LAN only, off by default)
