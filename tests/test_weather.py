@@ -194,7 +194,7 @@ def test_server_error(server):
 
 def test_service_unreachable():
     cfg = {"geocode_url": "http://127.0.0.1:9/v1/search", "forecast_url": "http://127.0.0.1:9/v1/forecast",
-           "timeout_seconds": 2}
+           "timeout_seconds": 15}  # Windows tries a closed port for 2 seconds before it says no
     out = ToolBox({"groups": ["weather"], "weather": cfg}).run("get_weather", {"place": "Philadelphia"})
     assert out.startswith("error: I couldn't reach the weather service")
 

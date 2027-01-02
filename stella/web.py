@@ -529,6 +529,7 @@ class WebServer:
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
             who = "local"
+            unread = 0                   # how much of what was sent along hasn't been read yet
 
             def log_message(self, *args):  # keep the console clean (and the key out of it)
                 pass
@@ -547,6 +548,24 @@ class WebServer:
                     self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(body)
+                if code >= 400 and self.unread:
+                    self._read_the_rest()
+
+            def _read_the_rest(self) -> None:
+                """A refused request still has its body waiting. Hanging up on it makes Windows drop the whole
+                connection, and the other side never sees the answer. So read it, but not much and not for long."""
+                left, until = min(self.unread, 1 << 18), time.monotonic() + 2
+                self.unread = 0
+                try:
+                    self.wfile.flush()
+                    self.connection.settimeout(0.5)
+                    while left > 0 and time.monotonic() < until:
+                        chunk = self.rfile.read1(min(left, 1 << 16))
+                        if not chunk:
+                            break
+                        left -= len(chunk)
+                except OSError:
+                    pass
 
             def _json(self, code: int, obj) -> None:
                 self._send(code, json.dumps(obj).encode(), "application/json")
@@ -714,6 +733,10 @@ class WebServer:
                 return self._json(404, {"error": "not found"})
 
             def do_POST(self):
+                try:
+                    self.unread = max(0, int(self.headers.get("Content-Length") or 0))
+                except ValueError:
+                    self.unread = 0
                 if not self._gate():
                     return
                 if self.path.split("?", 1)[0] == "/api/quit":
@@ -726,6 +749,7 @@ class WebServer:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 20000))
                 except ValueError:
                     length = 0
+                self.unread -= min(length, self.unread)
                 try:
                     data = json.loads(self.rfile.read(length) or b"{}")
                 except (json.JSONDecodeError, UnicodeDecodeError):
@@ -825,6 +849,7 @@ class WebServer:
                 if length < 0 or length > cap:
                     return self._json(413, {"error": f"too big: at most {limits.max_files} files of "
                                                      f"{limits.max_file_mb:g} MB each"})
+                self.unread = 0
                 body, left = bytearray(), length
                 while left > 0:
                     chunk = self.rfile.read(min(left, 1 << 20))
