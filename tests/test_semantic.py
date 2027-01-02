@@ -277,7 +277,7 @@ def test_index_build_failure_is_harmless_and_retried(vault, ollama, tmp_path, mo
     assert kb.search("which ssd for gaming")[0][0].note.title == "SSD picks"   # keywords meanwhile
     assert sum("meaning search paused" in m for m in said) == 1
     ollama.mode = "ok"
-    monkeypatch.setattr(sem, "RETRY_SECONDS", 0.0)
+    monkeypatch.setattr(sem, "RETRY_SECONDS", -1.0)           # right away, even when the clock has not ticked yet (Windows)
     kb.search(QUESTION)                                       # kicks off the retry in the background
     assert idx.wait_idle(10) and idx.ready
     assert kb.search(QUESTION)[0][0].note.title == "Car care"
